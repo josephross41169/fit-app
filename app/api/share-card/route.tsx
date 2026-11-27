@@ -170,7 +170,35 @@ function Rows({ rows, shown }: { rows: { name: string; detail: string }[]; shown
   );
 }
 
+// CORS — the iOS/Android app calls this from `capacitor://localhost`, a
+// different origin, so the WebView blocks the reply unless we allow it
+// (same setup as app/api/db/route.ts).
+const ALLOWED_ORIGINS = new Set([
+  "capacitor://localhost", "ionic://localhost", "http://localhost", "https://localhost",
+  "https://liveleeapp.com", "https://www.liveleeapp.com",
+]);
+function corsHeaders(req: NextRequest): Record<string, string> {
+  const origin = req.headers.get("origin") || "";
+  return {
+    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "capacitor://localhost",
+    "Vary": "Origin",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
+    "Access-Control-Max-Age": "86400",
+  };
+}
+export async function OPTIONS(req: NextRequest) {
+  return new Response(null, { status: 204, headers: corsHeaders(req) });
+}
 export async function POST(req: NextRequest) {
+  let res: Response;
+  try { res = await makeCard(req); }
+  catch (e) { console.error("[share-card]", e); res = new Response("Card failed", { status: 500 }); }
+  for (const [k, v] of Object.entries(corsHeaders(req))) res.headers.set(k, v);
+  return res;
+}
+
+async function makeCard(req: NextRequest): Promise<Response> {
   let body: any;
   try { body = await req.json(); } catch { return new Response("Bad JSON", { status: 400 }); }
   const d: ShareCardV2 = body?.v === 2 ? body : fromLegacy(body);
