@@ -20,6 +20,7 @@
 import { ImageResponse } from "next/og";
 import { NextRequest } from "next/server";
 import type { ShareCardV2 } from "@/lib/shareCard";
+import type { MonthCardData } from "@/lib/monthCard";
 import { cleanDurationParts } from "@/lib/timedFormat";
 
 export const runtime = "edge";
@@ -218,6 +219,7 @@ export async function POST(req: NextRequest) {
 async function makeCard(req: NextRequest): Promise<Response> {
   let body: any;
   try { body = await req.json(); } catch { return new Response("Bad JSON", { status: 400 }); }
+  if (body?.kind === "month") return makeMonthCard(body as MonthCardData, req);
   const d: ShareCardV2 = body?.v === 2 ? body : fromLegacy(body);
   const size = SIZES[d.format === "post" ? "post" : "story"];
   const origin = req.nextUrl.origin;
@@ -349,5 +351,236 @@ async function makeCard(req: NextRequest): Promise<Response> {
   let png: ArrayBuffer;
   try { png = await render(true); }
   catch (e) { console.warn("[share-card] retrying without emoji", e); png = await render(false); }
+  return new Response(png, { headers: { "Content-Type": "image/png", "Cache-Control": "no-store" } });
+}
+
+
+// ═════════════════════════════════════════════════════════════════════════
+// "Share your month" card (body.kind === "month", built by lib/monthCard.ts)
+// ═════════════════════════════════════════════════════════════════════════
+const M = {
+  heroH: { story: 330, post: 270 },
+  padY: 16, head: 46, gap: 14,
+  totalsH: 100,
+  cellH: { story: 46, post: 38 }, cellGap: 8,
+  barH: 46, cardioH: 64, chipH: 60, badge: 96, badgeNote: 34, more: 40,
+  footH: 124,
+};
+
+function MonthSection({ title, color, meta, children }: { title: string; color: string; meta?: string; children: any }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", background: C.card, border: `2px solid ${C.border}`, borderRadius: 30, padding: `${M.padY}px ${SEC_PAD_X}px`, marginBottom: M.gap }}>
+      <div style={{ display: "flex", flexDirection: "row", justifyContent: "space-between", alignItems: "center", height: M.head }}>
+        <div style={{ display: "flex", fontSize: 30, fontWeight: 900, letterSpacing: 3, color }}>{title}</div>
+        {meta ? <div style={{ display: "flex", fontSize: 28, fontWeight: 800, color: C.sub }}>{meta}</div> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+async function makeMonthCard(d: MonthCardData, req: NextRequest): Promise<Response> {
+  const fmt = d.format === "post" ? "post" : "story";
+  const H = SIZES[fmt].h;
+  const heroH = M.heroH[fmt];
+  const cellH = M.cellH[fmt];
+  const origin = req.nextUrl.origin;
+  const [f800, f900, logo, avatar, ...badgeSrc] = await Promise.all([
+    loadNunito(800), loadNunito(900),
+    inline("/logo-icon.svg", origin),
+    inline(d.avatarUrl, origin),
+    ...(d.badges || []).slice(0, 7).map(b => inline(b.img, origin)),
+  ]);
+  const badges = (d.badges || []).slice(0, 7).map((b, i) => ({ ...b, src: badgeSrc[i] as string | null })).filter(b => b.src);
+
+  // ── Fit: trim lists (then drop badges) until the stack fits ──
+  const innerW = W - PAD * 2 - SEC_PAD_X * 2;
+  const box = (body: number) => M.padY * 2 + M.head + body + 4 + M.gap;
+  const calBox = box(2 * cellH + M.cellGap);
+  const chipW = (it: { name: string }) => 64 + (it.name.length + 3) * 18;
+  const chipRowsFor = (items: { name: string }[]) => { let r = 1, x = 0; for (const it of items) { const w = chipW(it); if (x > 0 && x + w > innerW) { r++; x = 0; } x += w + 12; } return r; };
+  let nLift = d.lifting?.groups.length || 0, nCard = d.cardio?.rows.length || 0, nWell = d.wellness?.items.length || 0, showBadges = badges.length > 0;
+  // Whole sections can be left off the smaller Post size when even one row
+  // each doesn't fit (calendars and totals always stay).
+  let showLift = true, showCard = true, showWell = true;
+  const avail = H - heroH - M.footH - 20;
+  const height = () => {
+    let h = M.totalsH + M.gap + calBox * 2;
+    if (d.lifting && showLift) h += box(nLift * M.barH + (d.lifting.groups.length > nLift ? M.more : 0));
+    if (d.cardio && showCard) h += box(nCard * M.cardioH + (d.cardio.rows.length > nCard ? M.more : 0));
+    if (d.wellness && showWell) h += box(chipRowsFor(d.wellness.items.slice(0, nWell)) * (M.chipH + 12) + (d.wellness.items.length > nWell ? M.more : 0));
+    if (showBadges) h += box(M.badge + M.badgeNote);
+    return h;
+  };
+  let guard = 100;
+  while (height() > avail && guard-- > 0) {
+    if (nLift > 3) nLift--;
+    else if (nCard > 3) nCard--;
+    else if (nWell > 4) nWell--;
+    else if (nLift > 2) nLift--;
+    else if (nCard > 2) nCard--;
+    else if (nWell > 2) nWell--;
+    else if (nLift > 1 && fmt === "story") nLift--;
+    else if (showBadges) showBadges = false;
+    else if (nLift > 1) nLift--;
+    else if (nCard > 1) nCard--;
+    else if (nWell > 1) nWell--;
+    else if (d.wellness && showWell) showWell = false;
+    else if (d.lifting && showLift) showLift = false;
+    else if (d.cardio && showCard) showCard = false;
+    else break;
+  }
+
+  const initial = (d.name || "?").trim().charAt(0).toUpperCase();
+  const cols = Math.ceil(d.daysInMonth / 2);
+  const cellW = Math.floor((innerW - (cols - 1) * M.cellGap) / cols);
+  const maxGroup = Math.max(1, ...(d.lifting?.groups || []).map(g => g.days));
+
+  const buildTree = (strip: boolean) => {
+    const E = (t: string) => strip ? t.replace(EMOJI_RE, "").replace(/\s+/g, " ").trim() : t;
+    const Cal = ({ days }: { days: number[] }) => {
+      const on = new Set(days);
+      const rows = [Array.from({ length: cols }, (_, i) => i + 1), Array.from({ length: d.daysInMonth - cols }, (_, i) => cols + i + 1)];
+      return (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          {rows.map((r, ri) => (
+            <div key={ri} style={{ display: "flex", flexDirection: "row", marginTop: ri ? M.cellGap : 4 }}>
+              {r.map((n, i) => (
+                <div key={n} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: cellW, height: cellH, marginLeft: i ? M.cellGap : 0, borderRadius: 12, background: on.has(n) ? C.green : "#1A231D", color: on.has(n) ? "#FFFFFF" : "#55625A", fontSize: cellH >= 50 ? 24 : 20, fontWeight: 900 }}>{n}</div>
+              ))}
+            </div>
+          ))}
+        </div>
+      );
+    };
+    const Tot = ({ n, label, color }: { n: number; label: string; color: string }) => (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", width: (W - PAD * 2 - 3 * 14) / 4, height: M.totalsH, background: C.card, border: `2px solid ${C.border}`, borderRadius: 26 }}>
+        <div style={{ display: "flex", fontSize: 50, fontWeight: 900, color, lineHeight: 1 }}>{n}</div>
+        <div style={{ display: "flex", fontSize: 22, fontWeight: 900, letterSpacing: 2, color: C.sub, marginTop: 6 }}>{label}</div>
+      </div>
+    );
+    return (
+      <div style={{ display: "flex", flexDirection: "column", width: W, height: H, background: C.bg, fontFamily: "Nunito", color: C.text }}>
+        {/* ── Header ── */}
+        <div style={{ display: "flex", position: "relative", width: W, height: heroH, backgroundImage: "radial-gradient(circle at 80% 10%, #2E7D54 0%, #123322 40%, #0B100D 78%)" }}>
+          <div style={{ display: "flex", flexDirection: "column", position: "absolute", left: PAD, top: fmt === "story" ? 40 : 26 }}>
+            <div style={{ display: "flex", fontSize: 30, fontWeight: 900, letterSpacing: 4, color: C.mint }}>{`MY MONTH · ${d.yearLabel}`}</div>
+            <div style={{ display: "flex", fontSize: fmt === "story" ? 100 : 76, fontWeight: 900, lineHeight: 1.05 }}>{d.monthLabel}</div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "row", alignItems: "center", position: "absolute", left: PAD, right: PAD, bottom: 22 }}>
+            {avatar
+              ? <img src={avatar} width={fmt === "story" ? 96 : 80} height={fmt === "story" ? 96 : 80} style={{ borderRadius: 48, border: `5px solid ${C.green}`, objectFit: "cover" }} />
+              : <div style={{ display: "flex", width: fmt === "story" ? 96 : 80, height: fmt === "story" ? 96 : 80, borderRadius: 48, background: "#2E5E45", border: `5px solid ${C.green}`, alignItems: "center", justifyContent: "center", fontSize: 42, fontWeight: 900 }}>{initial}</div>}
+            <div style={{ display: "flex", flexDirection: "column", marginLeft: 24 }}>
+              <div style={{ display: "flex", fontSize: fmt === "story" ? 46 : 40, fontWeight: 900 }}>{E(d.name)}</div>
+              <div style={{ display: "flex", fontSize: 30, fontWeight: 800, color: C.mint }}>{[`${d.activeDays} active day${d.activeDays === 1 ? "" : "s"}`, d.username ? `@${d.username}` : ""].filter(Boolean).join(" · ")}</div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, padding: `20px ${PAD}px 0` }}>
+          <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+            {/* ── Totals ── */}
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "space-between", marginBottom: M.gap }}>
+              <Tot n={d.totals.workouts} label="WORKOUTS" color={C.text} />
+              <Tot n={d.totals.lifts} label="LIFTS" color={C.gold} />
+              <Tot n={d.totals.cardio} label="CARDIO" color={C.blue} />
+              <Tot n={d.totals.wellness} label="WELLNESS" color={C.purple} />
+            </div>
+
+            {/* ── Calendars ── */}
+            <MonthSection title={E("💪 WORKOUT DAYS")} color={C.mint} meta={`${d.workoutDays.length} of ${d.daysInMonth}`}><Cal days={d.workoutDays} /></MonthSection>
+            <MonthSection title={E("🧘 WELLNESS DAYS")} color={C.mint} meta={`${d.wellnessDays.length} of ${d.daysInMonth}`}><Cal days={d.wellnessDays} /></MonthSection>
+
+            {/* ── Weight lifting ── */}
+            {d.lifting && showLift ? (
+              <MonthSection title={E("🏋️ WEIGHT LIFTING")} color={C.gold} meta={d.lifting.meta}>
+                {d.lifting.groups.slice(0, nLift).map(g => (
+                  <div key={g.name} style={{ display: "flex", flexDirection: "row", alignItems: "center", height: M.barH }}>
+                    <div style={{ display: "flex", width: 230, fontSize: 32, fontWeight: 800 }}>{E(g.name)}</div>
+                    <div style={{ display: "flex", flex: 1, height: 20, borderRadius: 10, background: "#1A231D" }}>
+                      <div style={{ display: "flex", width: `${Math.max(6, Math.round((g.days / maxGroup) * 100))}%`, height: 20, borderRadius: 10, background: C.gold }} />
+                    </div>
+                    <div style={{ display: "flex", width: 150, justifyContent: "flex-end", fontSize: 30, fontWeight: 800, color: C.gold }}>{`${g.days} day${g.days === 1 ? "" : "s"}`}</div>
+                  </div>
+                ))}
+                {d.lifting.groups.length > nLift ? <div style={{ display: "flex", height: M.more, alignItems: "center", fontSize: 28, fontWeight: 800, color: C.sub }}>{`+${d.lifting.groups.length - nLift} more`}</div> : null}
+              </MonthSection>
+            ) : null}
+
+            {/* ── Cardio ── */}
+            {d.cardio && showCard ? (
+              <MonthSection title={E("🏃 CARDIO")} color={C.blue} meta={d.cardio.meta}>
+                {d.cardio.rows.slice(0, nCard).map(r => (
+                  <div key={r.name} style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: M.cardioH }}>
+                    <div style={{ display: "flex", fontSize: 32, fontWeight: 800 }}>{E(`${r.emoji} ${r.name}`)}</div>
+                    <div style={{ display: "flex", flexDirection: "row" }}>
+                      {[r.count, r.amount].map((t, i) => (
+                        <div key={i} style={{ display: "flex", justifyContent: "center", alignItems: "center", minWidth: 150, height: 50, padding: "0 18px", marginLeft: i ? 12 : 0, borderRadius: 14, background: "#0F2230", border: "2px solid #1E4A63", color: C.blue, fontSize: 28, fontWeight: 900 }}>{t}</div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                {d.cardio.rows.length > nCard ? <div style={{ display: "flex", height: M.more, alignItems: "center", fontSize: 28, fontWeight: 800, color: C.sub }}>{`+${d.cardio.rows.length - nCard} more`}</div> : null}
+              </MonthSection>
+            ) : null}
+
+            {/* ── Wellness ── */}
+            {d.wellness && showWell ? (
+              <MonthSection title={E("🧘 WELLNESS")} color={C.purple} meta={d.wellness.meta}>
+                <div style={{ display: "flex", flexDirection: "row", flexWrap: "wrap" }}>
+                  {d.wellness.items.slice(0, nWell).map(it => (
+                    <div key={it.name} style={{ display: "flex", flexDirection: "row", alignItems: "center", height: M.chipH, padding: "0 24px", marginRight: 12, marginBottom: 12, borderRadius: 99, background: "#17211B", border: "2px solid #243329", fontSize: 30, fontWeight: 800 }}>
+                      {strip ? null : <span style={{ marginRight: 10 }}>{it.emoji}</span>}
+                      <span>{E(it.name)}</span>
+                      <span style={{ marginLeft: 10, color: C.purple }}>{`×${it.count}`}</span>
+                    </div>
+                  ))}
+                </div>
+                {d.wellness.items.length > nWell ? <div style={{ display: "flex", height: M.more, alignItems: "center", fontSize: 28, fontWeight: 800, color: C.sub }}>{`+${d.wellness.items.length - nWell} more`}</div> : null}
+              </MonthSection>
+            ) : null}
+
+            {/* ── Badges earned this month ── */}
+            {showBadges ? (
+              <MonthSection title={E("🏅 BADGES EARNED THIS MONTH")} color={C.mint} meta={`${badges.length}`}>
+                <div style={{ display: "flex", flexDirection: "row" }}>
+                  {badges.map((b, i) => (
+                    <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", width: M.badge + 14, marginRight: 14 }}>
+                      <img src={b.src as string} width={M.badge} height={M.badge} />
+                      <div style={{ display: "flex", marginTop: 4, padding: "2px 10px", borderRadius: 99, fontSize: 18, fontWeight: 900, letterSpacing: 1, background: b.note === "NEW" ? "#1F5F3F" : "#4A3A12", color: b.note === "NEW" ? "#BFF0D4" : C.gold }}>{b.note}</div>
+                    </div>
+                  ))}
+                </div>
+              </MonthSection>
+            ) : null}
+          </div>
+
+          {/* ── Footer ── */}
+          <div style={{ display: "flex", flexDirection: "row", justifyContent: "space-between", alignItems: "center", height: M.footH, borderTop: `2px solid ${C.border}` }}>
+            <div style={{ display: "flex", flexDirection: "row", alignItems: "center", fontSize: 44, fontWeight: 900, color: C.green }}>
+              {logo ? <img src={logo} width={52} height={52} style={{ marginRight: 14, borderRadius: 12 }} /> : null}Livelee
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", padding: "10px 24px", borderRadius: 22, backgroundImage: "linear-gradient(135deg, #1F5F3F, #2E7D54)" }}>
+              <div style={{ display: "flex", fontSize: 30, fontWeight: 900 }}>{E("📲 View my full recap")}</div>
+              <div style={{ display: "flex", fontSize: 24, fontWeight: 800, color: "#CFEFDC" }}>{d.recapUrl || "liveleeapp.com/recap"}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const fonts = [
+    ...(f800 ? [{ name: "Nunito", data: f800, weight: 800 as const, style: "normal" as const }] : []),
+    ...(f900 ? [{ name: "Nunito", data: f900, weight: 900 as const, style: "normal" as const }] : []),
+  ];
+  const render = async (withEmoji: boolean) => {
+    const img = new ImageResponse(buildTree(!withEmoji), { width: W, height: H, ...(fonts.length ? { fonts } : {}), ...(withEmoji ? { emoji: "twemoji" as const } : {}) });
+    return await img.arrayBuffer();
+  };
+  let png: ArrayBuffer;
+  try { png = await render(true); }
+  catch (e) { console.warn("[share-card] month: retrying without emoji", e); png = await render(false); }
   return new Response(png, { headers: { "Content-Type": "image/png", "Cache-Control": "no-store" } });
 }

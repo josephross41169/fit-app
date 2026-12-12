@@ -64,7 +64,13 @@ export type BadgeRow = {
 };
 
 export type Recap = {
-  /** ISO date string (YYYY-MM-DD) of the Sunday that starts this recap's week. */
+  /** "month" for the monthly recap (the only kind the app shows now). */
+  period: "week" | "month";
+  /** Days in the recap range (7 for a week, 28–31 for a month). */
+  totalDays: number;
+  /** "November 2026" for a month, otherwise the same as rangeLabel. */
+  titleLabel: string;
+  /** ISO date string (YYYY-MM-DD) of the first day of the recap range. */
   weekStart: string;
   /** ISO date string of the Saturday that ends this week. */
   weekEnd: string;
@@ -259,6 +265,16 @@ export function getPreviousWeekStart(): Date {
   return prev;
 }
 
+/** First day (00:00 local) of the month containing `d`. */
+export function getMonthStart(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+/** Last day (23:59:59.999 local) of the month starting at `monthStart`. */
+export function getMonthEnd(monthStart: Date): Date {
+  return new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0, 23, 59, 59, 999);
+}
+
 /** YYYY-MM-DD in local time. */
 export function isoDateLocal(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -327,11 +343,16 @@ export function buildRecap(
   badgesThisWeek: BadgeRow[],
   weekPosts: PostRow[] = [],
   priorWeekLogs: LogRow[] = [],
-  nutritionLogs: LogRow[] = []
+  nutritionLogs: LogRow[] = [],
+  // Monthly recap: pass the last day of the range and the previous range's
+  // start. Without it the range is one week starting at weekStart.
+  opts: { end?: Date; priorStart?: Date; period?: "week" | "month" } = {}
 ): Recap {
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekEnd.getDate() + 6);
+  const period = opts.period || "week";
+  const weekEnd = opts.end ? new Date(opts.end) : new Date(weekStart);
+  if (!opts.end) weekEnd.setDate(weekEnd.getDate() + 6);
   weekEnd.setHours(23, 59, 59, 999);
+  const totalDays = Math.round((new Date(weekEnd.getFullYear(), weekEnd.getMonth(), weekEnd.getDate()).getTime() - new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate()).getTime()) / 86400000) + 1;
 
   const startMs = weekStart.getTime();
   const endMs = weekEnd.getTime();
@@ -648,12 +669,12 @@ export function buildRecap(
   // ─── Daily breakdown for chart ────────────────────────────────────────
   const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const daily: Recap["daily"] = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < totalDays; i++) {
     const d = new Date(weekStart);
     d.setDate(d.getDate() + i);
     const k = isoDateLocal(d);
     daily.push({
-      label: dayLabels[i],
+      label: period === "month" ? String(d.getDate()) : dayLabels[d.getDay()],
       date: k,
       liftingMinutes: liftingMinutesByDay[k] || 0,
       cardioMinutes: cardioMinutesByDay[k] || 0,
@@ -828,7 +849,8 @@ export function buildRecap(
     if (!mostActiveDay || sessions > mostActiveDay.sessions) {
       const parts = date.split("-").map(Number);
       const dt = new Date(parts[0], parts[1] - 1, parts[2]);
-      mostActiveDay = { date, label: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][dt.getDay()], sessions };
+      const wd = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][dt.getDay()];
+      mostActiveDay = { date, label: period === "month" ? `${wd}, ${dt.toLocaleString("en-US", { month: "short" })} ${dt.getDate()}` : wd, sessions };
     }
   });
 
@@ -840,8 +862,8 @@ export function buildRecap(
     // Bound prior logs to the prior week's range to be defensive (caller
     // might have over-fetched). Prior week = weekStart - 7 days through
     // weekStart - 1 ms.
-    const priorWeekStart = new Date(weekStart);
-    priorWeekStart.setDate(priorWeekStart.getDate() - 7);
+    const priorWeekStart = opts.priorStart ? new Date(opts.priorStart) : new Date(weekStart);
+    if (!opts.priorStart) priorWeekStart.setDate(priorWeekStart.getDate() - 7);
     const priorStartMs = priorWeekStart.getTime();
     const priorEndMs = startMs - 1;
     const priorInRange = priorWeekLogs.filter(l => {
@@ -884,6 +906,9 @@ export function buildRecap(
     liftingLogs.length > 0 || cardioEntries.length > 0 || wellnessLogs.length > 0;
 
   return {
+    period,
+    totalDays,
+    titleLabel: period === "month" ? weekStart.toLocaleString("en-US", { month: "long", year: "numeric" }) : formatRange(weekStart, weekEnd),
     weekStart: isoDateLocal(weekStart),
     weekEnd: isoDateLocal(weekEnd),
     rangeLabel: formatRange(weekStart, weekEnd),

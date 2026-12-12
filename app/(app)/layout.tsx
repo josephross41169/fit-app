@@ -6,6 +6,7 @@ import BottomNav from "@/components/BottomNav";
 import MessagesFAB from "@/components/MessagesFAB";
 import NetworkTimeoutBanner from "@/components/NetworkTimeoutBanner";
 import NativePushInit from "@/components/NativePushInit";
+import DeepLinkInit from "@/components/DeepLinkInit";
 import { isBusinessAccount } from "@/lib/businessTypes";
 
 // Routes business accounts should never visit. Centralized here so the
@@ -37,8 +38,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   });
 
   useEffect(() => {
-    if (!loading && !user) router.push("/login");
-  }, [user, loading, router]);
+    if (loading || user) return;
+    // Recap links on shared cards (liveleeapp.com/recap): visitors who aren't
+    // signed in on the website get the "open the app / get the app" page
+    // instead of the login screen. Not in the app itself.
+    const native = typeof window !== "undefined" && !!(window as any).Capacitor?.isNativePlatform?.();
+    if (!native && pathname?.startsWith("/recap")) router.push(`/open?to=${encodeURIComponent(pathname)}`);
+    else router.push("/login");
+  }, [user, loading, router, pathname]);
 
   // Redirect business users away from athlete-only pages. Runs whenever
   // the route or auth state changes. Sends them to their profile, which is
@@ -100,6 +107,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         `}</style>
         <NetworkTimeoutBanner />
         <NativePushInit />
+        <DeepLinkInit />
         {children}
       </main>
     </div>

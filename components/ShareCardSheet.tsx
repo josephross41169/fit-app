@@ -54,10 +54,18 @@ function badgeToPng(src: string): Promise<string | null> {
   return p;
 }
 
-export default function ShareCardSheet({ day, owner, earnedBadgeIds, onClose }: {
-  day: any; owner: Owner; earnedBadgeIds: string[]; onClose: () => void;
+export default function ShareCardSheet({ day, owner, earnedBadgeIds = [], onClose, cardFor, title = "Share your day", fileBase, extra }: {
+  day?: any; owner: Owner; earnedBadgeIds?: string[]; onClose: () => void;
+  /** Month card (and anything else): returns the card body for a size, or
+   *  null while its data is still loading. When given, `day` isn't used. */
+  cardFor?: ((format: ShareFormat) => any | null) | null;
+  title?: string;
+  /** File name without .png, e.g. "livelee-november-2026". */
+  fileBase?: string;
+  /** Extra controls shown above Size (e.g. the month picker). */
+  extra?: React.ReactNode;
 }) {
-  const options = useMemo(() => sharePhotoOptions(day), [day]);
+  const options = useMemo(() => (day && !cardFor ? sharePhotoOptions(day) : []), [day, cardFor]);
   const [format, setFormat] = useState<ShareFormat>("story");
   const [picked, setPicked] = useState<string[]>(() => defaultSharePhotos(options));
   const [img, setImg] = useState<{ url: string; blob: Blob } | null>(null);
@@ -69,20 +77,24 @@ export default function ShareCardSheet({ day, owner, earnedBadgeIds, onClose }: 
   // The card data as a string, so the preview only re-renders when something
   // on the card actually changes (not on every parent re-render).
   const cardJson = useMemo(
-    () => JSON.stringify(buildShareCard(day, owner, earnedBadgeIds, picked, format)),
+    () => {
+      if (cardFor) { const c = cardFor(format); return c ? JSON.stringify(c) : ""; }
+      return JSON.stringify(buildShareCard(day, owner, earnedBadgeIds, picked, format));
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [day, owner.name, owner.username, owner.avatarUrl, earnedBadgeIds.join(","), picked.join("|"), format],
+    [cardFor, day, owner.name, owner.username, owner.avatarUrl, earnedBadgeIds.join(","), picked.join("|"), format],
   );
 
   // Re-render the preview whenever the size or photos change.
   useEffect(() => {
     const my = ++seq.current;
     setLoading(true); setError(null);
+    if (!cardJson) return; // card data still loading
     const t = setTimeout(async () => {
       try {
         const card = JSON.parse(cardJson);
         const pngs = await Promise.all((card.badges || []).map((b: any) => badgeToPng(b.img)));
-        card.badges = pngs.filter(Boolean).map(img => ({ img }));
+        card.badges = (card.badges || []).map((b: any, i: number) => (pngs[i] ? { ...b, img: pngs[i] } : null)).filter(Boolean);
         if (my !== seq.current) return;
         const res = await fetch("/api/share-card", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(card) });
         if (!res.ok) throw new Error(`share-card ${res.status}`);
@@ -100,7 +112,7 @@ export default function ShareCardSheet({ day, owner, earnedBadgeIds, onClose }: 
 
   useEffect(() => () => { if (img) URL.revokeObjectURL(img.url); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fileName = `livelee-${(day?._date ? new Date(day._date) : new Date()).toISOString().slice(0, 10)}.png`;
+  const fileName = fileBase ? `${fileBase}.png` : `livelee-${(day?._date ? new Date(day._date) : new Date()).toISOString().slice(0, 10)}.png`;
 
   function togglePhoto(url: string) {
     setPicked(p => p.includes(url) ? p.filter(x => x !== url) : [...p, url].slice(-2));
@@ -111,7 +123,7 @@ export default function ShareCardSheet({ day, owner, earnedBadgeIds, onClose }: 
     if (!img || !isNative()) return false;
     const [{ Filesystem, Directory }, { Share }] = await Promise.all([import("@capacitor/filesystem"), import("@capacitor/share")]);
     const saved = await Filesystem.writeFile({ path: fileName, data: await blobToBase64(img.blob), directory: Directory.Cache });
-    await Share.share({ title: "My day on Livelee", files: [saved.uri] });
+    await Share.share({ title: `${title.replace(/^Share your /, "My ")} on Livelee`, files: [saved.uri] });
     return true;
   }
 
@@ -126,7 +138,7 @@ export default function ShareCardSheet({ day, owner, earnedBadgeIds, onClose }: 
     const file = new File([img.blob], fileName, { type: "image/png" });
     const nav = navigator as any;
     if (typeof nav.canShare === "function" && nav.canShare({ files: [file] })) {
-      try { await nav.share({ files: [file], title: "My day on Livelee" }); return; }
+      try { await nav.share({ files: [file], title: `${title.replace(/^Share your /, "My ")} on Livelee` }); return; }
       catch (e: any) { if (e?.name === "AbortError") return; }
     }
     save();
@@ -157,7 +169,7 @@ export default function ShareCardSheet({ day, owner, earnedBadgeIds, onClose }: 
       <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 520, maxHeight: "94vh", overflowY: "auto", background: "#0D0D0D", border: "1px solid #1B231E", borderRadius: "22px 22px 0 0", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px", borderBottom: "1px solid #1B231E", position: "sticky", top: 0, background: "#0D0D0D", zIndex: 1 }}>
           <button onClick={onClose} aria-label="Close" style={{ background: "none", border: "none", color: "#9CA3AF", fontSize: 20, cursor: "pointer", width: 28 }}>✕</button>
-          <b style={{ fontSize: 16, color: "#F0F0F0" }}>Share your day</b>
+          <b style={{ fontSize: 16, color: "#F0F0F0" }}>{title}</b>
           <span style={{ width: 28 }} />
         </div>
 
@@ -170,6 +182,8 @@ export default function ShareCardSheet({ day, owner, earnedBadgeIds, onClose }: 
               {error && !loading && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", padding: 16, color: "#FCA5A5", fontWeight: 800, fontSize: 13 }}>{error}</div>}
             </div>
           </div>
+
+          {extra}
 
           {/* Size */}
           <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 1, color: "#9CA3AF", textTransform: "uppercase", margin: "16px 0 8px" }}>Size</div>

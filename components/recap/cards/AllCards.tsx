@@ -118,8 +118,11 @@ function RankRow({
 // ═══════════════════════════════════════════════════════════════════════
 export function TitleCard({ theme, recap }: { theme: Theme; recap: Recap }) {
   const totalSessions = recap.lifts.sessions + recap.cardio.sessions + recap.wellness.sessions;
-  // Parse range label for big display: "Apr 19 – 25, 2026"
-  const [datePart, yearPart] = recap.rangeLabel.split(",").map(s => s.trim());
+  // Big display: "November" over "2026" for the monthly recap
+  // (weekly: "Apr 19 – 25" over "2026").
+  const [datePart, yearPart] = recap.period === "month"
+    ? [recap.titleLabel.replace(/\s*\d{4}$/, ""), recap.titleLabel.match(/\d{4}$/)?.[0] || ""]
+    : recap.rangeLabel.split(",").map(s => s.trim());
 
   return (
     <CardFrame theme={theme} hideBrand>
@@ -133,7 +136,7 @@ export function TitleCard({ theme, recap }: { theme: Theme; recap: Recap }) {
           fontSize: 11, fontWeight: 900, color: theme.text,
           letterSpacing: "0.25em",
         }}>
-          LIVELEE · WEEKLY RECAP
+          LIVELEE · MONTHLY RECAP
         </div>
         <div style={{
           fontSize: 11, fontWeight: 900,
@@ -166,7 +169,7 @@ export function TitleCard({ theme, recap }: { theme: Theme; recap: Recap }) {
 
         {/* Three big highlight stats — stacked */}
         <div style={{ marginTop: 32, display: "flex", flexDirection: "column", gap: 12 }}>
-          <BigHighlight label="ACTIVE DAYS" value={recap.activeDays} suffix={recap.activeDays === 1 ? " of 7" : " of 7"} theme={theme} />
+          <BigHighlight label="ACTIVE DAYS" value={recap.activeDays} suffix={` of ${recap.totalDays || 7}`} theme={theme} />
           <BigHighlight label="SESSIONS" value={totalSessions} theme={theme} />
           <BigHighlight label="POSTS SHARED" value={recap.photos.length} theme={theme} />
         </div>
@@ -298,7 +301,7 @@ export function LiftsCard({ theme, recap }: { theme: Theme; recap: Recap }) {
       {recap.lifts.bestLifts.length > 1 && (
         <div style={{ marginTop: 14, flex: 1, overflow: "hidden" }}>
           <div style={{ fontSize: 10, fontWeight: 900, color: theme.textSub, letterSpacing: "0.18em", marginBottom: 6 }}>
-            TOP LIFTS THIS WEEK
+            TOP LIFTS THIS MONTH
           </div>
           {recap.lifts.bestLifts.slice(0, 4).map((l, i) => (
             <RankRow
@@ -517,7 +520,7 @@ export function WellnessCard({ theme, recap }: { theme: Theme; recap: Recap }) {
             {top.type}
           </div>
           <div style={{ fontSize: 13, fontWeight: 700, color: theme.textSub, marginTop: 4 }}>
-            Most-logged wellness this week
+            Most-logged wellness this month
           </div>
         </>
       )}
@@ -797,7 +800,7 @@ export function PhotosCard({ theme, recap }: { theme: Theme; recap: Recap }) {
           textAlign: "center", color: theme.textSub,
           fontSize: 14, fontWeight: 700,
         }}>
-          No posts shared this week
+          No posts shared this month
         </div>
       )}
     </CardFrame>
@@ -1039,17 +1042,19 @@ export function AchievementsCard({ theme, recap }: { theme: Theme; recap: Recap 
 export function OutroCard({ theme, recap, username }: { theme: Theme; recap: Recap; username?: string }) {
   const total = recap.lifts.sessions + recap.cardio.sessions + recap.wellness.sessions;
   const vs = recap.vsLastWeek;
-  const trendLabel = vs && vs.sessionsPct > 0 ? `+${vs.sessionsPct}% from last week`
-                   : vs && vs.sessionsPct < 0 ? `${vs.sessionsPct}% from last week`
+  const trendLabel = vs && vs.sessionsPct > 0 ? `+${vs.sessionsPct}% from last month`
+                   : vs && vs.sessionsPct < 0 ? `${vs.sessionsPct}% from last month`
                    : null;
+  // Signoff by share of days active (6/7 days ≈ 85%), so it works for a month.
+  const activeShare = recap.activeDays / (recap.totalDays || 7);
 
   // Personal signoff phrase based on activity level
   const signoff =
-    recap.activeDays >= 6 ? "RELENTLESS." :
-    recap.activeDays >= 5 ? "CONSISTENT." :
-    recap.activeDays >= 3 ? "BUILDING." :
+    activeShare >= 0.85 ? "RELENTLESS." :
+    activeShare >= 0.7 ? "CONSISTENT." :
+    activeShare >= 0.4 ? "BUILDING." :
     recap.activeDays >= 1 ? "JUST GETTING STARTED." :
-    "REST WEEK. RESET.";
+    "REST MONTH. RESET.";
 
   return (
     <CardFrame theme={theme}>
@@ -1057,7 +1062,7 @@ export function OutroCard({ theme, recap, username }: { theme: Theme; recap: Rec
         fontSize: 12, fontWeight: 900, color: theme.accent,
         letterSpacing: "0.25em", marginBottom: 8,
       }}>
-        WEEK COMPLETE
+        MONTH COMPLETE
       </div>
 
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }}>
@@ -1095,8 +1100,8 @@ export function OutroCard({ theme, recap, username }: { theme: Theme; recap: Rec
         {/* Last week comparison */}
         {vs && (
           <div style={{ marginTop: 18, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <StatChip value={`${total}`} label="THIS WEEK" theme={theme} />
-            <StatChip value={`${vs.lastWeekSessions}`} label="LAST WEEK" theme={theme} />
+            <StatChip value={`${total}`} label="THIS MONTH" theme={theme} />
+            <StatChip value={`${vs.lastWeekSessions}`} label="LAST MONTH" theme={theme} />
           </div>
         )}
 

@@ -10,6 +10,18 @@
 	<false/>
 	<key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
+	<!-- livelee:// links (e.g. livelee://recap) open the app; see components/DeepLinkInit.tsx -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.liveleeapp.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>livelee</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>

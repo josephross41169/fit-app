@@ -1,5 +1,6 @@
 "use client";
 import ShareCardSheet from "@/components/ShareCardSheet";
+import ShareMonthSheet from "@/components/ShareMonthSheet";
 import { fmtTimedSec } from "@/lib/timedFormat";
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { useRouter } from "next/navigation";
@@ -2511,6 +2512,7 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
   // Badges are fetched with the year column so yearly badges (like
   // "2026 Birthday Workout") can display the correct year.
   const [earnedBadges,setEarnedBadges] = useState<EarnedBadge[]>([]);
+  const [shareMonthOpen,setShareMonthOpen] = useState(false);
   // badge_id → "YYYY-MM-DD" of the day it was earned (local). Lets each day's
   // activity card show only that day's badges instead of the whole collection.
   const [badgeEarnedDay,setBadgeEarnedDay] = useState<Record<string,string>>({});
@@ -5538,7 +5540,15 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
           {/* CENTER */}
           <div>
             <InTile slot="activity">
-            <div style={{fontWeight:900,fontSize:isMobile?17:20,color:C.text,marginBottom:16}}>Activity Log</div>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:16}}>
+              <div style={{fontWeight:900,fontSize:isMobile?17:20,color:C.text}}>Activity Log</div>
+              {isOwn && user && (
+                <button onClick={()=>setShareMonthOpen(true)} style={{fontSize:12,fontWeight:800,padding:"8px 14px",borderRadius:14,background:"#1B231E",color:"#4A9D6E",border:"1.5px solid #2A3A2A",cursor:"pointer"}}>📤 Share month</button>
+              )}
+            </div>
+            {shareMonthOpen && user && (
+              <ShareMonthSheet userId={user.id} owner={{ name: viewProfile?.full_name || viewProfile?.username || "", username: viewProfile?.username || undefined, avatarUrl: viewProfile?.avatar_url || null }} onClose={()=>setShareMonthOpen(false)} />
+            )}
             {loadingLogs ? (
               <div style={{textAlign:"center",padding:"40px 0",color:C.sub}}>
                 <div style={{width:36,height:36,borderRadius:"50%",border:`4px solid ${C.purpleMid}`,borderTopColor:C.purple,animation:"spin 0.8s linear infinite",margin:"0 auto 12px"}}/>

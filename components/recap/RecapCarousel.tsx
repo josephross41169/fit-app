@@ -24,7 +24,8 @@ import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import {
   buildRecap,
-  getPreviousWeekStart,
+  getMonthStart,
+  getMonthEnd,
   type Recap,
 } from "@/lib/recap";
 import { computeAllStreaks, type StreakResult } from "@/lib/streaks";
@@ -42,8 +43,8 @@ import {
 } from "./cards/AllCards";
 
 type Props = {
-  /** Sunday-midnight Date for the week to render. Defaults to last week. */
-  weekStart?: Date;
+  /** First day of the month to render. Defaults to the current month. */
+  monthStart?: Date;
 };
 
 type Streaks = { workout: StreakResult; wellness: StreakResult; nutrition: StreakResult };
@@ -108,7 +109,7 @@ const CARD_DEFS: CardDescriptor[] = [
   },
 ];
 
-export default function RecapCarousel({ weekStart: weekStartProp }: Props) {
+export default function RecapCarousel({ monthStart: monthStartProp }: Props) {
   const router = useRouter();
   const { user } = useAuth();
   const [recap, setRecap] = useState<Recap | null>(null);
@@ -131,10 +132,9 @@ export default function RecapCarousel({ weekStart: weekStartProp }: Props) {
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
 
-  const weekStart = useMemo(() => {
-    if (weekStartProp) return weekStartProp;
-    return getPreviousWeekStart();
-  }, [weekStartProp]);
+  // Monthly recap: the range is the whole calendar month. (Variable names
+  // still say "week" from when this was a weekly recap.)
+  const weekStart = useMemo(() => getMonthStart(monthStartProp || new Date()), [monthStartProp]);
   // Stable string key for the week (YYYY-MM-DD). Used as the data-effect
   // dependency instead of the Date object, whose reference changes on every
   // parent render and would otherwise refetch in a loop.
@@ -171,9 +171,7 @@ export default function RecapCarousel({ weekStart: weekStartProp }: Props) {
       setLoading(true);
       setError(null);
       try {
-        const weekEnd = new Date(weekStart);
-        weekEnd.setDate(weekEnd.getDate() + 6);
-        weekEnd.setHours(23, 59, 59, 999);
+        const weekEnd = getMonthEnd(weekStart);
         const startIso = weekStart.toISOString();
         const endIso = weekEnd.toISOString();
         setDbg("querying activity/badges/profile…");
@@ -247,8 +245,10 @@ export default function RecapCarousel({ weekStart: weekStartProp }: Props) {
         }
         if (cancelled) return;
 
-        // 90-day streak data (also feeds the prior-week comparison).
-        const streakSince = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+        // 90-day streak data, plus the whole previous month for the
+        // "vs last month" comparison.
+        const priorMonthStart = new Date(weekStart.getFullYear(), weekStart.getMonth() - 1, 1);
+        const streakSince = new Date(Math.min(Date.now() - 90 * 24 * 60 * 60 * 1000, priorMonthStart.getTime())).toISOString();
         const streakLogs = await safe(supabase
           .from("activity_logs")
           .select("log_type, logged_at, created_at")
@@ -257,9 +257,7 @@ export default function RecapCarousel({ weekStart: weekStartProp }: Props) {
           .gte("logged_at", streakSince)) as any[] | null;
         if (cancelled) return;
 
-        const priorWeekStart = new Date(weekStart);
-        priorWeekStart.setDate(priorWeekStart.getDate() - 7);
-        const priorStartIso = priorWeekStart.toISOString();
+        const priorStartIso = priorMonthStart.toISOString();
         const priorEndIso = new Date(weekStart.getTime() - 1).toISOString();
         const priorWeekLogs = (streakLogs || []).filter((l: any) => {
           const ts = l.logged_at || l.created_at;
@@ -280,7 +278,8 @@ export default function RecapCarousel({ weekStart: weekStartProp }: Props) {
             (badges || []) as any[],
             (postsData || []) as any[],
             priorWeekLogs as any[],
-            (nutritionLogs || []) as any[]
+            (nutritionLogs || []) as any[],
+            { end: weekEnd, priorStart: priorMonthStart, period: "month" }
           );
         } catch (be: any) {
           buildErr = be?.message || String(be) || "unknown";
@@ -391,7 +390,7 @@ export default function RecapCarousel({ weekStart: weekStartProp }: Props) {
   }
   // Done loading but no recap/theme/cards → say so instead of spinning.
   if (!recap || !theme || cards.length === 0) {
-    return <FullScreenMessage message="No activity to recap for this week yet — log a workout, meal, or wellness session and check back." />;
+    return <FullScreenMessage message="No activity to recap for this month yet — log a workout, meal, or wellness session and check back." />;
   }
 
   return (
@@ -432,6 +431,24 @@ export default function RecapCarousel({ weekStart: weekStartProp }: Props) {
           />
         ))}
       </div>
+
+      {/* Month switcher — ‹ November 2026 › */}
+      {(() => {
+        const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        const prev = new Date(weekStart.getFullYear(), weekStart.getMonth() - 1, 1);
+        const next = new Date(weekStart.getFullYear(), weekStart.getMonth() + 1, 1);
+        const canNext = next <= new Date();
+        const arrow = (on: boolean): React.CSSProperties => ({ background: "none", border: "none", color: on ? "#fff" : "rgba(255,255,255,0.25)", fontSize: 22, fontWeight: 900, padding: "2px 12px", cursor: on ? "pointer" : "default" });
+        return (
+          <div style={{ position: "relative", zIndex: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 4, marginTop: -4 }}>
+            <button aria-label="Previous month" style={arrow(true)} onClick={() => { setCurrentIndex(0); router.push(`/recap/${key(prev)}`); }}>‹</button>
+            <span style={{ color: "#fff", fontWeight: 900, fontSize: 14, letterSpacing: "0.08em", minWidth: 150, textAlign: "center" }}>
+              {weekStart.toLocaleString("en-US", { month: "long", year: "numeric" }).toUpperCase()}
+            </span>
+            <button aria-label="Next month" disabled={!canNext} style={arrow(canNext)} onClick={() => { if (canNext) { setCurrentIndex(0); router.push(`/recap/${key(next)}`); } }}>›</button>
+          </div>
+        );
+      })()}
 
       {/* Close button */}
       <button
@@ -630,7 +647,7 @@ function ShareButton({
         await (navigator as any).share({
           files: [file],
           title: "My Livelee Weekly Recap",
-          text: username ? `@${username}'s week on Livelee` : "Livelee Weekly Recap",
+          text: username ? `@${username}'s month on Livelee` : "Livelee Monthly Recap",
         });
         return;
       }

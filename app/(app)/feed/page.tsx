@@ -3500,9 +3500,7 @@ export default function FeedPage() {
                   {/* Recap prompt — once-per-week link to last week's recap.
                       Goes ABOVE streak card since it's a richer "look what
                       you did" moment vs the streak's nudge. */}
-                  {feedTab === "foryou" && showRecapPrompt && recapWeekKey && (
-                    <RecapPromptCard weekKey={recapWeekKey} onDismiss={dismissRecapPrompt} />
-                  )}
+                  {/* Weekly recap prompt removed — recaps are monthly now (📊 Recaps on your profile). */}
                   {/* Streak reminder card — only on For You feed, only when
                       an active streak exists and the user hasn't logged today.
                       Tapping "Log now" goes to /post. */}
@@ -3763,9 +3761,7 @@ export default function FeedPage() {
         {/* Recap prompt — shows once per week, points to last week's recap.
             Lives above the streak card because it's a richer, more rewarding
             CTA (here's what you DID) versus the streak nudge (don't break it). */}
-        {feedTab === "foryou" && showRecapPrompt && recapWeekKey && (
-          <RecapPromptCard weekKey={recapWeekKey} onDismiss={dismissRecapPrompt} />
-        )}
+        {/* Weekly recap prompt removed — recaps are monthly now. */}
         {/* Streak reminder card — only on For You feed when an active streak
             exists AND the user hasn't logged today AND they haven't dismissed
             it. Dismissed state lives in localStorage for the current day so
