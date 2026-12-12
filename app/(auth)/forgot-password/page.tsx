@@ -6,6 +6,7 @@
 // We always show a success message regardless of whether the email exists,
 // to avoid leaking which emails are registered (security best practice).
 
+import { publicOrigin } from "@/lib/share";
 import { useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -30,8 +31,10 @@ export default function ForgotPasswordPage() {
     try {
       // Tell Supabase to email a recovery link. The link will redirect
       // back to our /reset-password page, where the user picks a new password.
+      // In the app the page address is capacitor://localhost, which an email
+      // link can't open — send people to the website's reset page instead.
       const redirectTo = typeof window !== "undefined"
-        ? `${window.location.origin}/reset-password`
+        ? `${publicOrigin()}/reset-password`
         : undefined;
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
       if (error) throw error;

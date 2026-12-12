@@ -37,6 +37,21 @@ export type ShareInput = {
 export async function share(input: ShareInput): Promise<ShareOutcome> {
   if (typeof window === "undefined") return "failed";
   if (!input.url) return "failed";
+  // In the App Store / Play Store app the page lives at capacitor://localhost,
+  // which is useless to anyone you send it to — always share the real site.
+  input = { ...input, url: publicUrl(input.url) };
+
+  // In the app, use the phone's own share sheet (Messages, Instagram, Copy…).
+  if (isNativeApp()) {
+    try {
+      const { Share } = await import("@capacitor/share");
+      await Share.share({ title: input.title, text: input.text, url: input.url, dialogTitle: input.title });
+      return "shared";
+    } catch (e: any) {
+      if (/cancel/i.test(String(e?.message || e))) return "cancelled";
+      // Plugin missing (older app build) — fall through to the web APIs.
+    }
+  }
 
   // Try native share sheet first. iOS Safari, Chrome, Edge, Android all
   // support this — covers ~95% of mobile traffic. Desktop browsers don't,
@@ -106,8 +121,37 @@ export async function shareWithToast(
  */
 export function appUrl(path: string): string {
   if (typeof window === "undefined") return "";
-  const base = window.location.origin;
+  const base = publicOrigin();
   // Make sure the path starts with /
   const p = path.startsWith("/") ? path : `/${path}`;
   return `${base}${p}`;
+}
+
+/** The website everyone can open. */
+export const PUBLIC_SITE = "https://liveleeapp.com";
+
+/** True inside the App Store / Play Store app (Capacitor). */
+export function isNativeApp(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if ((window as any).Capacitor?.isNativePlatform?.()) return true;
+    return /^(capacitor|ionic|file):$/.test(window.location.protocol);
+  } catch { return false; }
+}
+
+/** Origin for links people will open elsewhere: the current site on the web
+ *  (so preview deploys and localhost keep working), liveleeapp.com in the app. */
+export function publicOrigin(): string {
+  if (typeof window === "undefined") return PUBLIC_SITE;
+  return isNativeApp() ? PUBLIC_SITE : window.location.origin;
+}
+
+/** capacitor://localhost/profile/joe → https://liveleeapp.com/profile/joe (web URLs unchanged). */
+export function publicUrl(url: string): string {
+  try {
+    const u = new URL(url, typeof window !== "undefined" ? window.location.href : PUBLIC_SITE);
+    const appOrigin = /^(capacitor|ionic|file):$/.test(u.protocol) || (isNativeApp() && /^(localhost|127\.0\.0\.1)$/.test(u.hostname));
+    if (!appOrigin) return u.toString();
+    return PUBLIC_SITE + u.pathname + u.search + u.hash;
+  } catch { return url; }
 }

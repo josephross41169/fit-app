@@ -1,4 +1,5 @@
 "use client";
+import { publicOrigin } from "@/lib/share";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useShellParams } from "@/lib/shellRoutes";
@@ -101,9 +102,7 @@ export default function GroupChallengesPage() {
    *  to clipboard.writeText with a visual confirm. */
   async function shareInvite(token: string) {
     if (!token) return;
-    const url = typeof window !== "undefined"
-      ? `${window.location.origin}/challenge/${token}`
-      : `https://liveleeapp.com/challenge/${token}`;
+    const url = `${publicOrigin()}/challenge/${token}`;
     // Try native share sheet first (mobile)
     try {
       if (typeof navigator !== "undefined" && (navigator as any).share) {
