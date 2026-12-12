@@ -1,9 +1,10 @@
 "use client";
 // app/(public)/open/page.tsx
-// Landing page for links printed on shared cards ("View my full recap ·
-// liveleeapp.com/recap") when the visitor isn't signed in on the website.
-//   • Phone with Livelee installed → opens the app straight to the recap.
-//   • Otherwise → App Store / Google Play buttons, plus "Log in on the web".
+// Landing page for shared links (profiles, posts, groups, recaps) when the
+// visitor isn't signed in on the website.
+//   • iPhone → straight to Livelee on the App Store.
+//   • Android → tries the app, otherwise Google Play / App Store buttons.
+//   • Computer → App Store / Google Play buttons, plus "Log in on the web".
 
 import { useEffect, useState } from "react";
 
@@ -24,9 +25,11 @@ export default function OpenInAppPage() {
     const ua = navigator.userAgent || "";
     const p = /iPhone|iPad|iPod/i.test(ua) || ((navigator as any).maxTouchPoints > 1 && /Macintosh/.test(ua)) ? "ios" : /Android/i.test(ua) ? "android" : "web";
     setPlatform(p);
-    // On a phone, try the app first. If it isn't installed nothing happens
-    // and the buttons below stay on screen.
-    if (p !== "web") window.location.href = `livelee:/${dest}`;
+    // iPhone: go straight to the App Store (it shows "Open" if Livelee is
+    // already installed). Android: try the app first; if it isn't installed
+    // nothing happens and the buttons below stay on screen.
+    if (p === "ios") window.location.replace(APP_STORE);
+    else if (p === "android") window.location.href = `livelee:/${dest}`;
   }, []);
 
   const btn: React.CSSProperties = { display: "block", width: "100%", padding: 15, borderRadius: 14, fontWeight: 900, fontSize: 16, textAlign: "center", textDecoration: "none", marginTop: 12 };
@@ -38,11 +41,11 @@ export default function OpenInAppPage() {
         <div style={{ color: "#9CA3AF", fontSize: 14, fontWeight: 700, marginTop: 8, lineHeight: 1.5 }}>
           Track workouts, cardio and wellness, and get your own monthly recap.
         </div>
-        {platform !== "web" && (
+        {platform === "android" && (
           <a href={`livelee:/${to}`} style={{ ...btn, marginTop: 22, background: "linear-gradient(135deg,#1F5F3F,#4A9D6E)", color: "#fff" }}>Open in the Livelee app</a>
         )}
         {platform !== "android" && (
-          <a href={APP_STORE} style={{ ...btn, marginTop: platform === "web" ? 22 : 12, background: "#F0F0F0", color: "#0D0D0D" }}>Download on the App Store</a>
+          <a href={APP_STORE} style={{ ...btn, marginTop: 22, background: "#F0F0F0", color: "#0D0D0D" }}>Download on the App Store</a>
         )}
         {platform !== "ios" && (
           <a href={PLAY_STORE} style={{ ...btn, background: "#F0F0F0", color: "#0D0D0D" }}>Get it on Google Play</a>

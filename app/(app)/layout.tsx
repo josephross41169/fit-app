@@ -39,11 +39,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (loading || user) return;
-    // Recap links on shared cards (liveleeapp.com/recap): visitors who aren't
-    // signed in on the website get the "open the app / get the app" page
-    // instead of the login screen. Not in the app itself.
+    // Shared links (profiles, posts, groups, recaps — liveleeapp.com/...):
+    // visitors who aren't signed in on the website go to the "get the app"
+    // page (straight to the App Store on iPhone) instead of the login screen.
+    // Not in the app itself.
     const native = typeof window !== "undefined" && !!(window as any).Capacitor?.isNativePlatform?.();
-    if (!native && pathname?.startsWith("/recap")) router.push(`/open?to=${encodeURIComponent(pathname)}`);
+    if (!native && /^\/(recap|profile|post|groups)(\/|$)/.test(pathname || "")) router.replace(`/open?to=${encodeURIComponent(pathname || "/recap")}`);
     else router.push("/login");
   }, [user, loading, router, pathname]);
 
