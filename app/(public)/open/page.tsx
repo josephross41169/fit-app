@@ -9,7 +9,9 @@
 import { useEffect, useState } from "react";
 
 const APP_STORE = "https://apps.apple.com/app/id6764688063";
-const PLAY_STORE = "https://play.google.com/store/apps/details?id=com.liveleeapp.app";
+// Not on Google Play yet — set this to the Play Store link once it's live
+// and the "Get it on Google Play" button comes back.
+const PLAY_STORE = "";
 
 export default function OpenInAppPage() {
   const [to, setTo] = useState("/recap");
@@ -47,7 +49,10 @@ export default function OpenInAppPage() {
         {platform !== "android" && (
           <a href={APP_STORE} style={{ ...btn, marginTop: 22, background: "#F0F0F0", color: "#0D0D0D" }}>Download on the App Store</a>
         )}
-        {platform !== "ios" && (
+        {platform !== "ios" && !PLAY_STORE && (
+          <div style={{ color: "#9CA3AF", fontSize: 13, fontWeight: 700, marginTop: 14 }}>Coming soon to Google Play.</div>
+        )}
+        {platform !== "ios" && PLAY_STORE && (
           <a href={PLAY_STORE} style={{ ...btn, background: "#F0F0F0", color: "#0D0D0D" }}>Get it on Google Play</a>
         )}
         <a href="/login" style={{ ...btn, background: "transparent", border: "1.5px solid #2A3A2A", color: "#4A9D6E" }}>Log in on the web</a>
