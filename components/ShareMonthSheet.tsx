@@ -18,10 +18,18 @@ type Owner = { name: string; username?: string; avatarUrl?: string | null };
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
 export default function ShareMonthSheet({ userId, owner, onClose }: { userId: string; owner: Owner; onClose: () => void }) {
-  // Last 6 months, newest first.
-  const months = useMemo(() => {
+  // The current month can only be shared in its last 7 days (it shows
+  // whatever's logged so far). Otherwise the list starts at last month.
+  // Always 6 months, newest first.
+  const { months, unlockDate } = useMemo(() => {
     const now = new Date();
-    return Array.from({ length: 6 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - i, 1));
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const lastWeek = now.getDate() > daysInMonth - 7;
+    const first = lastWeek ? 0 : 1;
+    return {
+      months: Array.from({ length: 6 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - first - i, 1)),
+      unlockDate: lastWeek ? null : new Date(now.getFullYear(), now.getMonth(), daysInMonth - 6),
+    };
   }, []);
   const [month, setMonth] = useState<Date>(months[0]);
   const [data, setData] = useState<{ key: string; logs: any[]; badges: any[] } | null>(null);
@@ -75,6 +83,11 @@ export default function ShareMonthSheet({ userId, owner, onClose }: { userId: st
           </button>
         ))}
       </div>
+      {unlockDate && (
+        <div style={{ fontSize: 12, color: "#9CA3AF", fontWeight: 700, marginTop: 8 }}>
+          {unlockDate.toLocaleString("en-US", { month: "long" })} unlocks to share on {unlockDate.toLocaleString("en-US", { month: "short", day: "numeric" })}.
+        </div>
+      )}
       {failed && <div style={{ fontSize: 12, color: "#FCA5A5", fontWeight: 700, marginTop: 8 }}>Couldn&apos;t load that month. Check your connection and try again.</div>}
     </>
   );
