@@ -4,6 +4,8 @@
 // from the members' PUBLIC activity_logs (last 14 days). Tapping a box opens
 // the full daily card; "See more" opens that member's other days.
 // ─────────────────────────────────────────────────────────────────────────────
+import { isHiddenTestContent } from "@/lib/testAccount";
+import { useAuth } from "@/lib/auth";
 import { fmtTimedSec } from "@/lib/timedFormat";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -93,6 +95,7 @@ export default function GroupActivityFeed({ members, accent = C.green }: { membe
   const [open, setOpen] = useState<DayCard | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [history, setHistory] = useState<DayCard[] | null>(null);
+  const { user: authUser } = useAuth();
   const ids = useMemo(() => members.map(m => m.userId).filter(Boolean) as string[], [members]);
   const idKey = ids.join(",");
 
@@ -104,7 +107,12 @@ export default function GroupActivityFeed({ members, accent = C.green }: { membe
       .select("id, user_id, log_type, logged_at, workout_type, workout_category, workout_duration_min, exercises, cardio, wellness_type, wellness_duration_min, external_source, meal_type, food_items, calories_total, protein_g, notes, photo_url, supplements")
       .in("user_id", ids).eq("is_public", true).gte("logged_at", since.toISOString())
       .order("logged_at", { ascending: false }).limit(400)
-      .then(({ data }) => { if (!cancelled) setLogs(data || []); });
+      .then(({ data }) => {
+        if (cancelled) return;
+        // FIT-71: test-account logs disappear after 15 minutes (except for the test account itself).
+        const nameById = new Map(members.map(m => [m.userId, m.username]));
+        setLogs((data || []).filter((l: any) => !isHiddenTestContent({ ...l, username: nameById.get(l.user_id) }, authUser?.id)));
+      });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idKey]);

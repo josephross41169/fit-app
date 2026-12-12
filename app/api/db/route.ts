@@ -1068,10 +1068,15 @@ async function handlePOST(req: NextRequest) {
       // body; title is the app name since we don't have a sender name
       // handy at this layer. URL defaults to /feed since the trigger
       // type isn't standardized.
+      // Tapping the phone notification opens the right screen (FIT-72:
+      // a rival match opens the rivalry, not the feed).
+      const pushUrl = type === 'rivalry_matched' ? '/rivals'
+        : type === 'buddy_matched' ? '/rivals'
+        : '/feed';
       sendPushToUser(userId, {
-        title: 'Livelee',
+        title: type === 'rivalry_matched' ? "You've got a rival! 🥊" : 'Livelee',
         body: body || 'You have a new notification',
-        url: '/feed',
+        url: pushUrl,
       });
       return NextResponse.json({ ok: true });
     }

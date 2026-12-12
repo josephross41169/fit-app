@@ -18,6 +18,7 @@ import type { Tier } from "@/lib/tiers";
 import { loadBlockedUsers } from "@/lib/blocks";
 import ReportModal, { ReportTarget } from "@/components/ReportModal";
 import { ImagePresets } from "@/lib/imageUrls";
+import { withoutStaleTestContent } from "@/lib/testAccount";
 import { shareWithToast, appUrl } from "@/lib/share";
 import { FeedPostSkeleton, SkeletonStyles } from "@/components/Skeleton";
 import MentionInput, { parseMentions } from "@/components/MentionInput";
@@ -715,7 +716,7 @@ function SideWorkout({ workout }: { workout: NonNullable<Post["workout"]> }) {
               {isPR && <span style={{ fontSize:9, fontWeight:800, background:C.gold, color:"#000", borderRadius:99, padding:"1px 6px", flexShrink:0 }}>🏆 PR</span>}
               {(workout as any).source && <span style={{ fontSize:10, fontWeight:800, background:"rgba(0,0,0,0.25)", color:"#fff", borderRadius:99, padding:"2px 8px", flexShrink:0, whiteSpace:"nowrap" }}>❤️ from {(workout as any).source}</span>}
             </div>
-            <div style={{ fontSize:11,color:"rgba(255,255,255,0.8)" }}>
+            <div style={{ fontSize:11,color:"rgba(255,255,255,0.8)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis" }}>
               {workout.duration}{workout.calories > 0 ? ` · ${workout.calories} cal` : ''}
               {totalSets > 0 && ` · ${totalSets} sets`}
               {totalVol > 0 && ` · ${totalVol >= 1000 ? `${(totalVol/1000).toFixed(1)}k` : totalVol.toFixed(0)} lbs`}
@@ -920,12 +921,16 @@ function SideWellness({ wellness }: { wellness: NonNullable<Post["wellness"]> })
   const [lightbox, setLightbox] = useState<string | null>(null);
   return (
     <div style={{ borderRadius:14,overflow:"hidden",border:`1px solid ${C.darkBorder}`,marginBottom:10 }}>
-      <button onClick={() => setOpen(o => !o)} style={{ width:"100%",background:"linear-gradient(135deg,#1F5F3F,#3E9E74)",padding:"13px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",border:"none",cursor:"pointer",textAlign:"left" }}>
-        <div style={{ display:"flex",alignItems:"center",gap:10 }}>
-          <span style={{ fontSize:18 }}>🌿</span>
-          <div>
+      {/* Same dark green header as the Workout/Nutrition cards (FIT-70). */}
+      <button onClick={() => setOpen(o => !o)} style={{ width:"100%",background:"linear-gradient(135deg,#1F5F3F,#15803D)",padding:"13px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",border:"none",cursor:"pointer",textAlign:"left" }}>
+        <div style={{ display:"flex",alignItems:"center",gap:10,flex:1,minWidth:0 }}>
+          <span style={{ fontSize:18,flexShrink:0 }}>🌿</span>
+          <div style={{ flex:1,minWidth:0 }}>
             <div style={{ fontWeight:800,fontSize:14,color:"#fff" }}>Wellness</div>
-            <div style={{ fontSize:11,color:"rgba(255,255,255,0.85)" }}>{wellness.entries.map(e=>wellnessLabel(e.activity)).join(" · ")}</div>
+            {/* One line, so every header is the same height: first two activities + "+N more" (FIT-70). */}
+            <div style={{ fontSize:11,color:"rgba(255,255,255,0.85)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis" }}>
+              {wellness.entries.slice(0, 2).map(e=>wellnessLabel(e.activity)).join(" · ")}{wellness.entries.length > 2 ? ` +${wellness.entries.length - 2} more` : ""}
+            </div>
             {wellness.entries.length > 0 && wellness.entries.every(e => isAppleHealth(e)) && <div style={{ fontSize:10,color:"#fff",fontWeight:700,marginTop:2 }}>❤️ {APPLE_HEALTH_LABEL}</div>}
           </div>
         </div>
@@ -963,7 +968,7 @@ function SideWellness({ wellness }: { wellness: NonNullable<Post["wellness"]> })
             );
           })}
           {wellness.entries.length > 4 && (
-            <span style={{ fontSize:11, color:C.darkSub, alignSelf:"center" }}>+{wellness.entries.length - 4}</span>
+            <span style={{ fontSize:11, color:C.darkSub, alignSelf:"center", fontWeight:700 }}>+{wellness.entries.length - 4} more</span>
           )}
         </div>
       )}
@@ -1473,7 +1478,12 @@ const PostCardInner = memo(function PostCard({ post, onUpdate, onDelete, onRepor
         {/* ── MEDIA — square, full width ── */}
         {post.photos.length > 0 ? (
           <div
-            style={{ position:"relative",width:"100%",aspectRatio: postAspect ?? 1,background:"linear-gradient(135deg,#1F5F3F,#4A9D6E)",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",touchAction:"pan-y" }}
+            style={{ position:"relative",width:"100%",
+              // FIT-69: every post uses the same 4:5 frame (like Instagram) on
+              // phones and desktop. On a wide desktop screen the frame is capped
+              // so a tall photo never runs off the screen; it stays centered.
+              aspectRatio: "4 / 5", maxWidth: "min(100%, calc(78vh * 0.8))", margin: "0 auto",
+              background:"linear-gradient(135deg,#1F5F3F,#4A9D6E)",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",touchAction:"pan-y" }}
             // Swipe support — uses Pointer Events instead of Touch Events for
             // iOS reliability. iOS Safari has a quirk where touch-action: pan-y
             // can absorb touch sequences if iOS detects any vertical component,
@@ -2356,8 +2366,10 @@ export default function FeedPage() {
         page,
         firstPostId: data[0]?.id,
       });
-      if (append) setDbPosts(prev => [...prev, ...data!]);
-      else setDbPosts(data);
+      // FIT-71: test-account posts disappear from the feed after 15 minutes.
+      const visible = withoutStaleTestContent(data, user?.id);
+      if (append) setDbPosts(prev => [...prev, ...visible]);
+      else setDbPosts(visible);
       setDbPostsHasMore(data.length === PAGE_SIZE);
       setDbPostsPage(page);
       // PERF: cache page 0 of the feed for back/forward navigation. We
@@ -2387,7 +2399,7 @@ export default function FeedPage() {
     if (user?.id) {
       const cached = getCached<any[]>(`feed:${user.id}`, 30_000);
       if (cached && cached.length > 0) {
-        setDbPosts(cached);
+        setDbPosts(withoutStaleTestContent(cached, user.id));
         setLoadingFeed(false);
         // Refresh in the background without flashing the spinner.
         // The cached posts stay on screen; when the network response
@@ -2567,7 +2579,7 @@ export default function FeedPage() {
         posts = fp || [];
       }
 
-      setFollowingPosts(posts);
+      setFollowingPosts(withoutStaleTestContent(posts, user?.id));
       setLoadingFollowing(false);
     }
     loadFollowingFeed();
@@ -2752,6 +2764,7 @@ export default function FeedPage() {
         }
       }
 
+      filtered = withoutStaleTestContent(filtered, user?.id);
       if (append) setActivityLogs(prev => [...prev, ...filtered]);
       else setActivityLogs(filtered);
       setActivityLogsHasMore(data.length === PAGE_SIZE);

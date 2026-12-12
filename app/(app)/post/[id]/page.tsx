@@ -292,7 +292,7 @@ export default function PostDetailPage() {
 
         {/* Photos / videos */}
         {photos.length > 0 && (
-          <div style={{ borderRadius: 18, overflow: "hidden", marginBottom: 14, background: C.card }}>
+          <div style={{ borderRadius: 18, overflow: "hidden", marginBottom: 14, background: C.card, maxWidth: "min(100%, calc(78vh * 0.8))", marginLeft: "auto", marginRight: "auto" }}>
             {photos.map((src, i) => (
               photoTypes[i] === 'video' ? (
                 <video
@@ -304,10 +304,11 @@ export default function PostDetailPage() {
                   loop
                   preload="metadata"
                   playsInline
-                  style={{ width: "100%", display: "block", marginBottom: i < photos.length - 1 ? 2 : 0, background: "#000" }}
+                  style={{ width: "100%", aspectRatio: "4 / 5", objectFit: "cover", display: "block", marginBottom: i < photos.length - 1 ? 2 : 0, background: "#000" }}
                 />
               ) : (
-                <img key={i} src={src} style={{ width: "100%", display: "block", marginBottom: i < photos.length - 1 ? 2 : 0 }} alt="" />
+                // FIT-69: same 4:5 frame as the feed, using the post's saved crop position.
+                <img key={i} src={src} style={{ width: "100%", aspectRatio: "4 / 5", objectFit: "cover", objectPosition: `center ${((post as any)?.media_positions?.[i] ?? 50)}%`, display: "block", marginBottom: i < photos.length - 1 ? 2 : 0 }} alt="" />
               )
             ))}
           </div>

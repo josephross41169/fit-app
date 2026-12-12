@@ -269,6 +269,7 @@ function MatchingScreen({ category, tier, onMatched, onCancel }: {
   const cat = getCategoryLabel(category);
   const t = getTierLabel(tier);
   const [elapsed, setElapsed] = useState(0);
+  const router = useRouter();
 
   // Poll for active rivalry every 8 seconds (someone else might match with us).
   // Was 3s; the user is staring at a "searching..." spinner so they cannot
@@ -308,24 +309,30 @@ function MatchingScreen({ category, tier, onMatched, onCancel }: {
         </div>
       </div>
       <div>
-        <div style={{ fontWeight: 900, fontSize: 22, color: "#F0F0F0", marginBottom: 8 }}>Searching for your rival...</div>
+        <div style={{ fontWeight: 900, fontSize: 22, color: "#F0F0F0", marginBottom: 8 }}>We&apos;re finding you a rival</div>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 6, background: `${t.color}18`, border: `1px solid ${t.color}44`, borderRadius: 99, padding: "6px 16px", fontSize: 13, color: t.color, fontWeight: 700 }}>
           {cat.emoji} {cat.name} · {t.emoji} {t.name}
         </div>
-        {elapsed > 15 && (
-          <div style={{ marginTop: 16, fontSize: 12, color: "#9CA3AF", maxWidth: 320 }}>
-            Still looking. No one else is queued for your exact pick yet — leave the queue and try a different metric, or keep waiting.
-          </div>
-        )}
+        {/* FIT-72: we don't have many users yet, so a match can take a while.
+            The search keeps going after they leave; the match notification
+            opens the rivalry. */}
+        <div style={{ marginTop: 16, fontSize: 14, color: "#C9D1CC", fontWeight: 700, maxWidth: 340, lineHeight: 1.5, marginLeft: "auto", marginRight: "auto" }}>
+          You don&apos;t have to wait here. We&apos;ll keep searching and send you a notification as soon as you&apos;re paired.
+        </div>
       </div>
       <div style={{ display: "flex", gap: 8 }}>
         {[0, 0.2, 0.4].map((delay) => (
           <div key={delay} style={{ width: 10, height: 10, borderRadius: "50%", background: t.color, animation: `dotBounce 1.2s ease-in-out ${delay}s infinite` }} />
         ))}
       </div>
-      <button onClick={handleCancel} style={{ background: "transparent", border: "1px solid #1E3D34", borderRadius: 12, padding: "10px 24px", color: "#9CA3AF", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
-        Cancel search
-      </button>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, width: "100%", maxWidth: 320 }}>
+        <button onClick={() => router.push("/feed")} style={{ width: "100%", background: "linear-gradient(135deg,#1F5F3F,#4A9D6E)", border: "none", borderRadius: 14, padding: "14px 24px", color: "#fff", fontSize: 15, fontWeight: 900, cursor: "pointer" }}>
+          🏠 Go to home
+        </button>
+        <button onClick={handleCancel} style={{ background: "transparent", border: "1px solid #1E3D34", borderRadius: 12, padding: "10px 24px", color: "#9CA3AF", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+          Cancel search
+        </button>
+      </div>
     </div>
   );
 }

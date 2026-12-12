@@ -321,7 +321,7 @@ const DiscoverPost = memo(function DiscoverPost({ post, liked: initLiked }: { po
         onClick={() => router.push(`/post/${post.id}`)}
         onTouchStart={onMediaTouchStart}
         onTouchEnd={onMediaTouchEnd}
-        style={{ width:"100%",aspectRatio:"4/3",background:"#111",overflow:"hidden",position:"relative",cursor:"pointer" }}
+        style={{ width:"100%",aspectRatio:"4/5",background:"#111",overflow:"hidden",position:"relative",cursor:"pointer" }}
       >
         {mediaUrls.length > 0 ? (
           <>

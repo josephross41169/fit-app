@@ -1059,6 +1059,11 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
   const [feedPhoto, setFeedPhoto] = useState<string | null>(null);
   const [feedPhotos, setFeedPhotos] = useState<string[]>([]); // carousel data URLs
   const [feedPhotoTypes, setFeedPhotoTypes] = useState<('image' | 'video')[]>([]); // parallel to feedPhotos
+  // FIT-69: posts show in a fixed 4:5 frame. Drag a photo up/down in the
+  // preview to choose what part shows; saved as posts.media_positions
+  // (0 = top, 50 = center, 100 = bottom). Keyed by the photo itself.
+  const [feedPhotoPos, setFeedPhotoPos] = useState<Record<string, number>>({});
+  const photoDragRef = useRef<{ y: number; start: number; h: number; key: string } | null>(null);
   const [carouselIdx, setCarouselIdx] = useState(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
@@ -2680,10 +2685,12 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
     // we sort by idx defensively) and drop any failed uploads.
     const uploadedUrls: string[] = [];
     const uploadedTypes: ('image' | 'video')[] = [];
+    const uploadedPositions: number[] = [];
     for (const r of uploadResults.sort((a: { idx: number }, b: { idx: number }) => a.idx - b.idx)) {
       if (r.url) {
         uploadedUrls.push(r.url);
         uploadedTypes.push(r.type);
+        uploadedPositions.push(Math.round(feedPhotoPos[itemsToUpload[r.idx]?.src] ?? 50));
       }
     }
     // If the user attached media but every upload failed, surface that instead of
@@ -2705,6 +2712,8 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
         media_urls: uploadedUrls.length > 1 ? uploadedUrls : null,
         media_types: uploadedUrls.length > 0 ? uploadedTypes : null,
         media_type: firstType, // legacy single-type column — first item's type
+        // Where each photo sits in the 4:5 frame (FIT-69). Only sent when moved.
+        ...(uploadedPositions.some(p => p !== 50) ? { media_positions: uploadedPositions } : {}),
         post_type: 'general' as any,
         // Location — when LocationPicker selected a real pin, write its id
         // AND its display name to the legacy `location` text column so old
@@ -2721,6 +2730,10 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
         ])),
       };
       let { error } = await supabase.from('posts').insert(insertRow);
+      if (error && /media_positions/i.test(error.message || '')) {
+        delete insertRow.media_positions;
+        ({ error } = await supabase.from('posts').insert(insertRow));
+      }
       // Graceful fallback if the migration hasn't been run yet — drop new column and retry.
       if (error && /media_types/i.test(error.message || '')) {
         delete insertRow.media_types;
@@ -4923,7 +4936,24 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
 
             {/* -- Carousel photo area -- */}
             {feedPhotos.length > 0 ? (
-              <div style={{ position:"relative",borderRadius:22,overflow:"hidden",background:"#000",aspectRatio:"1/1" }}>
+              <div
+                style={{ position:"relative",borderRadius:22,overflow:"hidden",background:"#000",aspectRatio:"4 / 5",width:"100%",maxWidth:"min(100%, calc(70vh * 0.8))",margin:"0 auto",touchAction: feedPhotoTypes[carouselIdx] === 'video' ? "auto" : "none",cursor: feedPhotoTypes[carouselIdx] === 'video' ? "default" : "grab" }}
+                // Drag up/down to choose which part of the photo shows in the 4:5 frame.
+                onPointerDown={e => {
+                  if (feedPhotoTypes[carouselIdx] === 'video') return;
+                  if ((e.target as HTMLElement).closest('button')) return;
+                  const key = feedPhotos[carouselIdx];
+                  photoDragRef.current = { y: e.clientY, start: feedPhotoPos[key] ?? 50, h: e.currentTarget.getBoundingClientRect().height, key };
+                  try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+                }}
+                onPointerMove={e => {
+                  const d = photoDragRef.current; if (!d) return;
+                  const next = Math.max(0, Math.min(100, d.start - ((e.clientY - d.y) / d.h) * 100 * 1.5));
+                  setFeedPhotoPos(p => ({ ...p, [d.key]: next }));
+                }}
+                onPointerUp={() => { photoDragRef.current = null; }}
+                onPointerCancel={() => { photoDragRef.current = null; }}
+              >
                 {feedPhotoTypes[carouselIdx] === 'video' ? (
                   <video
                     src={feedPhotos[carouselIdx]}
@@ -4932,7 +4962,10 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
                     style={{ width:"100%",height:"100%",objectFit:"cover",display:"block",background:"#000" }}
                   />
                 ) : (
-                  <img src={feedPhotos[carouselIdx]} style={{ width:"100%",height:"100%",objectFit:"cover",display:"block" }} alt="" />
+                  <>
+                    <img src={feedPhotos[carouselIdx]} draggable={false} style={{ width:"100%",height:"100%",objectFit:"cover",objectPosition:`center ${feedPhotoPos[feedPhotos[carouselIdx]] ?? 50}%`,display:"block",pointerEvents:"none",userSelect:"none" }} alt="" />
+                    <div style={{ position:"absolute",top:10,left:10,padding:"5px 10px",borderRadius:99,background:"rgba(0,0,0,0.55)",color:"#fff",fontSize:11,fontWeight:800,pointerEvents:"none" }}>↕ Drag to adjust</div>
+                  </>
                 )}
                 {/* Dots */}
                 {feedPhotos.length > 1 && (
