@@ -13,7 +13,7 @@
 // Client code formats every string here; the server route only lays it out.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { fmtTimedSec } from "./timedFormat";
+import { fmtTimedSec, fmtDurationMin } from "./timedFormat";
 import { artForActivity, badgeArt } from "./badgeArt";
 import { BADGES } from "./badges";
 import { categoryForExercise } from "./workoutStats";
@@ -49,11 +49,31 @@ function exerciseDetail(e: any): string {
     const allSame = times.every(t => t === times[0]);
     return times.length > 1 && !allSame ? times.join(" / ") : (sets > 1 ? `${sets} × ${times[0]}` : times[0]);
   }
-  const list = reps.length ? reps : (e.reps ? [String(e.reps)] : []);
-  if (!list.length) return sets ? `${sets} sets` : "";
-  const allSame = list.every(r => r === list[0]);
-  if (allSame) return `${sets || list.length} × ${list[0]}`;
-  return `${sets || list.length} × ${list.join("/")}`;
+  // Weight × reps for every set, e.g. "135 lb × 10, 8, 6" when the weight
+  // stayed the same, or "135×10 · 155×8 · 175×6 lb" when it changed.
+  const weights: string[] = (Array.isArray(e.weights) ? e.weights : []).map((w: any) => String(w ?? "").trim());
+  const n = Math.max(sets, reps.length, weights.filter(Boolean).length, (e.reps || reps.length) ? 1 : 0);
+  if (!n) return "";
+  const repAt = (i: number) => reps[i] || reps[reps.length - 1] || String(e.reps ?? "").trim();
+  const wtAt = (i: number) => {
+    const raw = weights[i] || weights.filter(Boolean)[weights.filter(Boolean).length - 1] || String(e.weight ?? "").trim();
+    if (e.bodyweight || /^bw$|body/i.test(raw)) return "BW";
+    const num = raw.replace(/[^\d.]/g, "");
+    return num && parseFloat(num) > 0 ? String(Math.round(parseFloat(num) * 10) / 10) : "";
+  };
+  const set = Array.from({ length: n }, (_, i) => ({ r: repAt(i), w: wtAt(i) }));
+  const repList = set.map(s => s.r).filter(Boolean);
+  const ws = set.map(s => s.w);
+  if (!ws.some(Boolean)) return repList.length ? `${repList.join(", ")} reps` : `${n} sets`;
+  if (ws.every(w => w === ws[0])) {
+    const wl = ws[0] === "BW" ? "BW" : `${ws[0]} lb`;
+    return repList.length ? `${wl} × ${repList.join(", ")}` : `${n} sets · ${wl}`;
+  }
+  const unit = (w: string) => (w && w !== "BW" ? `${w} lb` : w || "—");
+  const full = set.map(s => `${unit(s.w)} × ${s.r || "—"}`).join(" · ");
+  if (full.length <= 48) return full;
+  const pairs = set.map(s => `${s.w || "—"}×${s.r || "—"}`).join(" · ");
+  return ws.some(w => w && w !== "BW") ? `${pairs} lb` : pairs;
 }
 
 function cardioDetail(c: any): string {
@@ -62,7 +82,7 @@ function cardioDetail(c: any): string {
   if (miles > 0) bits.push(`${Math.round(miles * 100) / 100} mi`);
   else if (typeof c.meters === "number" && c.meters > 0) bits.push(`${Math.round(c.meters).toLocaleString()} m`);
   else if (c.distance) bits.push(String(c.distance));
-  if (c.duration && c.duration !== "—") bits.push(String(c.duration));
+  if (c.duration && c.duration !== "—") bits.push(fmtDurationMin(c.duration));
   return bits.join(" · ");
 }
 
@@ -104,7 +124,7 @@ export function buildShareCard(
   // ── Weight lifting ──
   let lifting: ShareCardV2["lifting"] = null;
   if (exercises.length) {
-    let groups: string[] = Array.isArray(w?.muscleGroups) ? w.muscleGroups : [];
+    let groups: string[] = Array.isArray(w?.muscleGroups) ? w.muscleGroups.filter((g: string) => g !== "Cardio") : [];
     if (!groups.length) {
       const s = new Set<string>();
       exercises.forEach(e => { const c = categoryForExercise(e.name); if (c && c !== "Cardio") s.add(c); });

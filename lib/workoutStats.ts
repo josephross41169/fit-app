@@ -195,7 +195,9 @@ export function monthActivitySummary(logs: any[], now: Date = new Date()) {
   const dayGroups = new Map<string, Set<string>>();
   workouts.forEach((w: any) => {
     const exs = (w.exercises || []).filter((e: any) => e?.name);
-    const picked: string[] = Array.isArray(w.muscle_groups) ? w.muscle_groups.filter(Boolean) : [];
+    // "Cardio" can be picked too, but it isn't a lifting muscle group — cardio
+    // is counted from the cardio entries below.
+    const picked: string[] = Array.isArray(w.muscle_groups) ? w.muscle_groups.filter((g: any) => g && g !== "Cardio") : [];
     if (exs.length || picked.length) {
       liftSessions += 1;
       const hit = new Set<string>(picked);

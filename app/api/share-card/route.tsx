@@ -20,6 +20,7 @@
 import { ImageResponse } from "next/og";
 import { NextRequest } from "next/server";
 import type { ShareCardV2 } from "@/lib/shareCard";
+import { cleanDurationParts } from "@/lib/timedFormat";
 
 export const runtime = "edge";
 
@@ -31,6 +32,7 @@ const GAP = 22;                 // between section boxes
 const SEC_PAD_Y = 26, SEC_PAD_X = 32;
 const SEC_HEAD_H = 54;
 const ROW_H = 56;
+const LIFT_ROW_H = 96;           // lifting rows: name, then weight × reps underneath
 const MORE_H = 44;
 const CHIP_H = 64, CHIP_GAP = 14;
 const BADGE_SZ = 116;
@@ -123,7 +125,7 @@ function fitToHeight(d: ShareCardV2, avail: number) {
   const box = (rows: number, total: number) => SEC_PAD_Y * 2 + SEC_HEAD_H + rows * ROW_H + (total > rows ? MORE_H : 0);
   const height = () => {
     const parts: number[] = [];
-    if (d.lifting) parts.push(box(lift, d.lifting.rows.length));
+    if (d.lifting) parts.push(box(lift, d.lifting.rows.length) + lift * (LIFT_ROW_H - ROW_H));
     if (d.cardio) parts.push(box(card, d.cardio.rows.length));
     if (d.wellness) parts.push(SEC_PAD_Y * 2 + SEC_HEAD_H + chipRows(d.wellness.items.slice(0, well), innerW) * (CHIP_H + CHIP_GAP) + (d.wellness.items.length > well ? MORE_H : 0));
     if (badges) parts.push(SEC_PAD_Y * 2 + SEC_HEAD_H + BADGE_SZ);
@@ -151,6 +153,21 @@ function Section({ title, color, meta, children }: { title: string; color: strin
         {meta ? <div style={{ display: "flex", fontSize: 30, fontWeight: 800, color: C.sub, maxWidth: 560, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{meta}</div> : null}
       </div>
       {children}
+    </div>
+  );
+}
+
+function LiftRows({ rows, shown }: { rows: { name: string; detail: string }[]; shown: number }) {
+  const extra = rows.length - shown;
+  return (
+    <div style={{ display: "flex", flexDirection: "column" }}>
+      {rows.slice(0, shown).map((r, i) => (
+        <div key={i} style={{ display: "flex", flexDirection: "column", justifyContent: "center", height: LIFT_ROW_H }}>
+          <div style={{ display: "flex", fontSize: 36, fontWeight: 800, color: C.text, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{r.name}</div>
+          {r.detail ? <div style={{ display: "flex", fontSize: 30, fontWeight: 800, color: C.gold, marginTop: 4, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{r.detail}</div> : null}
+        </div>
+      ))}
+      {extra > 0 ? <div style={{ display: "flex", height: MORE_H, alignItems: "center", fontSize: 30, fontWeight: 800, color: C.sub }}>+{extra} more</div> : null}
     </div>
   );
 }
@@ -273,12 +290,12 @@ async function makeCard(req: NextRequest): Promise<Response> {
           <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
             {d.lifting ? (
               <div style={{ display: "flex", marginBottom: GAP, flexDirection: "column" }}>
-                <Section title={E("🏋️ WEIGHT LIFTING")} color={C.gold} meta={d.lifting.meta}><Rows rows={d.lifting.rows.map(r => ({ name: E(r.name), detail: E(r.detail) }))} shown={fit.lift} /></Section>
+                <Section title={E("🏋️ WEIGHT LIFTING")} color={C.gold} meta={d.lifting.meta}><LiftRows rows={d.lifting.rows.map(r => ({ name: E(r.name), detail: E(r.detail) }))} shown={fit.lift} /></Section>
               </div>
             ) : null}
             {d.cardio ? (
               <div style={{ display: "flex", marginBottom: GAP, flexDirection: "column" }}>
-                <Section title={E("🏃 CARDIO")} color={C.blue} meta={d.cardio.meta}><Rows rows={d.cardio.rows.map(r => ({ name: E(r.name), detail: E(r.detail) }))} shown={fit.card} /></Section>
+                <Section title={E("🏃 CARDIO")} color={C.blue} meta={d.cardio.meta}><Rows rows={d.cardio.rows.map(r => ({ name: E(r.name), detail: E(cleanDurationParts(r.detail)) }))} shown={fit.card} /></Section>
               </div>
             ) : null}
             {d.wellness ? (

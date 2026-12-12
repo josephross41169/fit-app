@@ -304,7 +304,8 @@ type Funnel = "home" | "workoutChoice" | "muscles" | "form";
 const MUSCLE_GROUPS: { k: string; e: string }[] = [
   { k: "Chest", e: "🏋️" }, { k: "Back", e: "🧗" }, { k: "Shoulders", e: "🏔️" },
   { k: "Biceps", e: "💪" }, { k: "Triceps", e: "🦾" }, { k: "Legs", e: "🦵" },
-  { k: "Glutes", e: "🍑" }, { k: "Core", e: "🔥" }, { k: "Full Body", e: "⚡" },
+  { k: "Glutes", e: "🍑" }, { k: "Core", e: "🔥" }, { k: "Cardio", e: "🏃" },
+  { k: "Full Body", e: "⚡" },
 ];
 const MUSCLE_QUICK_PICKS: { label: string; groups: string[] }[] = [
   { label: "Push day", groups: ["Chest", "Shoulders", "Triceps"] },
@@ -3061,7 +3062,10 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
     setWoSection(s);
     if (typeof window !== "undefined") window.scrollTo(0, 0);
   }
-  function startNewWorkout() {
+  // showPicker=false when we're about to load an existing workout ("Add to
+  // workout"), so the "What are you training today?" screen only appears for
+  // a brand-new workout.
+  function startNewWorkout(showPicker: boolean = true) {
     setTodayLogId(null); setResumedLabel(null);
     setExercises([]); setCardios([newCardioEntry()]);
     setWoType(""); setWoNotes(""); setWoDate(""); setWoTime("");
@@ -3070,9 +3074,9 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
     setWoPhoto(null); setWorkoutTaggedUsers([]); setTaggedBusinesses([]);
     setLoadedPlanLabel(null);
     setMuscleGroups([]);
-    setMainMode("log"); setLogTab("workout"); setWoSection(null); setFunnel("muscles");
+    setMainMode("log"); setLogTab("workout"); setWoSection(null); setFunnel(showPicker ? "muscles" : "form");
     if (typeof window !== "undefined") window.scrollTo(0, 0);
-    loadLastMuscles();
+    if (showPicker) loadLastMuscles();
   }
   // "Last time: Back + Biceps" hint on the muscle-group screen.
   async function loadLastMuscles() {
@@ -3113,7 +3117,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
     const w = recentWorkouts?.[which];
     if (!w) return;
     setAddPickOpen(false);
-    startNewWorkout();
+    startNewWorkout(false);
     await resumeTodayWorkout(w.id);
     setResumedLabel(which === "today" ? "today's" : "yesterday's");
     setFunnel("form"); setWoSection(null);
@@ -3444,7 +3448,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
                 <span style={{ fontWeight: 900, fontSize: 17, color: C.text }}>Add to workout</span>
                 <span style={{ fontSize: 12, color: C.sub, fontWeight: 600 }}>Today's or yesterday's</span>
               </button>
-              <button onClick={startNewWorkout} className="funnel-box" style={{ border: "none", background: `linear-gradient(135deg,${C.blue},#4A9D6E)`, minHeight: 170 }}>
+              <button onClick={() => startNewWorkout()} className="funnel-box" style={{ border: "none", background: `linear-gradient(135deg,${C.blue},#4A9D6E)`, minHeight: 170 }}>
                 <span style={{ fontSize: 34 }}>🆕</span>
                 <span style={{ fontWeight: 900, fontSize: 17, color: "#fff" }}>New workout</span>
                 <span style={{ fontSize: 12, color: "rgba(255,255,255,0.85)", fontWeight: 600 }}>Start fresh</span>
@@ -3515,7 +3519,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
               <span style={{ fontWeight: 800, color: C.text, fontSize: 14 }}>Today: <span style={{ color: "#4A9D6E" }}>{muscleGroups.length ? muscleGroups.join(" + ") : "Nothing picked yet"}</span></span>
               {lastMuscles && <span style={{ fontSize: 12, color: C.sub, fontWeight: 700 }}>Last time: {lastMuscles.join(" + ")}</span>}
             </div>
-            <button onClick={() => setFunnel("form")} disabled={muscleGroups.length === 0}
+            <button onClick={() => { setFunnel("form"); if (muscleGroups.length === 1 && muscleGroups[0] === "Cardio") openWoSection("cardio"); }} disabled={muscleGroups.length === 0}
               style={{ marginTop: 4, padding: 15, borderRadius: 14, border: "none", background: muscleGroups.length ? "linear-gradient(135deg,#1F5F3F,#4A9D6E)" : C.greenMid, color: muscleGroups.length ? "#fff" : C.sub, fontWeight: 900, fontSize: 16, cursor: muscleGroups.length ? "pointer" : "not-allowed" }}>
               Continue to workout →
             </button>

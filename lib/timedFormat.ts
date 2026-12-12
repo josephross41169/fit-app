@@ -27,3 +27,20 @@ export function joinTimedSec(min: string, sec: string): string {
   if (isNaN(m) && isNaN(s)) return "";
   return String((isNaN(m) ? 0 : m) * 60 + (isNaN(s) ? 0 : s));
 }
+
+/**
+ * Format a duration stored as MINUTES. Some sources save exact fractions
+ * ("10.733333333"), so a bare number becomes "10:44" / "11 min".
+ * Anything that isn't a plain number ("25 min", "0:30:00") passes through.
+ */
+export function fmtDurationMin(v: unknown): string {
+  const s = String(v ?? "").trim();
+  if (!/^\d+(\.\d+)?$/.test(s)) return s;
+  const sec = Math.round(parseFloat(s) * 60);
+  return sec >= 60 && sec % 60 === 0 ? `${sec / 60} min` : fmtTimedSec(sec);
+}
+
+/** Clean every " · "-separated part of a card detail line that is a bare minutes number. */
+export function cleanDurationParts(detail: string): string {
+  return String(detail ?? "").split(" · ").map(fmtDurationMin).join(" · ");
+}
