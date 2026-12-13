@@ -16,6 +16,7 @@ import { supabase } from "@/lib/supabase";
 import { isBusinessAccount } from "@/lib/businessTypes";
 import { enablePush, disablePush, getPushStatus, type PushStatus } from "@/lib/pushClient";
 import { useIsNativeShell } from "@/lib/native";
+import WearableConnect from "@/components/WearableConnect";
 
 export default function SettingsPage() {
   const { user, loading: authLoading } = useAuth();
@@ -259,8 +260,9 @@ export default function SettingsPage() {
         </Row>
         <div style={{ fontSize: 12, color: "#6B7280", marginTop: 8, paddingLeft: 4 }}>
           Sync workouts, steps, sleep, weight, and more from Apple Health
-          (iOS only). More integrations like Whoop and Oura coming soon.
+          (iOS only).
         </div>
+        <WearableConnect />
       </Section>
 
       {/* ── SECTION: Privacy & Safety ───────────────────────────────── */}

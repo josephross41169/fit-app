@@ -7,6 +7,7 @@ import MessagesFAB from "@/components/MessagesFAB";
 import NetworkTimeoutBanner from "@/components/NetworkTimeoutBanner";
 import NativePushInit from "@/components/NativePushInit";
 import DeepLinkInit from "@/components/DeepLinkInit";
+import { WearableAutoSync } from "@/components/WearableConnect";
 import { isBusinessAccount } from "@/lib/businessTypes";
 
 // Routes business accounts should never visit. Centralized here so the
@@ -109,6 +110,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <NetworkTimeoutBanner />
         <NativePushInit />
         <DeepLinkInit />
+        <WearableAutoSync />
         {children}
       </main>
     </div>

@@ -235,23 +235,32 @@ export async function runHealthKitSync(userId: string, opts?: { minDays?: number
       // external_source) has a timestamp inside the HealthKit session's
       // time window, padded 45 min each side — people log right before or
       // after training. Watch-only sessions still import normally.
+      // Also skip sessions already imported straight from Garmin / WHOOP
+      // (those watches copy their workouts into Apple Health too): same
+      // start time within 15 min.
       let manualTimes: number[] = [];
+      let otherAppTimes: number[] = [];
       try {
         const { data: manual } = await supabase
           .from('activity_logs')
-          .select('logged_at')
+          .select('logged_at, external_source')
           .eq('user_id', userId)
           .eq('log_type', 'workout')
-          .is('external_source', null)
           .gte('logged_at', startISO)
           .lte('logged_at', endISO);
-        manualTimes = (manual || []).map(m => new Date(m.logged_at as string).getTime());
+        for (const m of (manual || []) as any[]) {
+          const t = new Date(m.logged_at as string).getTime();
+          if (!m.external_source) manualTimes.push(t);
+          else if (m.external_source !== 'healthkit') otherAppTimes.push(t);
+        }
       } catch { /* if the check fails, import anyway — worst case is a dupe */ }
       const PAD_MS = 45 * 60 * 1000;
+      const NEAR_MS = 15 * 60 * 1000;
       const deduped = rows.filter(r => {
         const start = new Date(r.logged_at as string).getTime();
         const end = start + ((r.workout_duration_min || 60) * 60 * 1000);
-        return !manualTimes.some(t => t >= start - PAD_MS && t <= end + PAD_MS);
+        return !manualTimes.some(t => t >= start - PAD_MS && t <= end + PAD_MS)
+          && !otherAppTimes.some(t => Math.abs(t - start) <= NEAR_MS);
       });
 
       if (deduped.length > 0) {

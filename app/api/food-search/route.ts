@@ -9,10 +9,12 @@
 // plus the common portions USDA lists for it ("1 breast", "1 cup"…), so the
 // app can scale to whatever amount the person ate (oz, g, lb, portions).
 //
-// Key: set USDA_API_KEY in Vercel (free from https://fdc.nal.usda.gov/api-key-signup).
+// Key (free from https://fdc.nal.usda.gov/api-key-signup): USDA_API_KEY in Vercel,
+// or a row in the Supabase table integration_keys (provider "usda", client_id = key).
 // Without it the shared DEMO_KEY is used, which only allows a few searches an hour.
 
 import { NextRequest } from "next/server";
+import { admin } from "@/lib/wearables";
 
 export const runtime = "nodejs";
 
@@ -65,12 +67,26 @@ function tidy(name: string): string {
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+// The key can also live in Supabase (table integration_keys, provider "usda"),
+// so it can be set without Vercel.
+let cachedKey: { at: number; key: string | null } | null = null;
+async function usdaKeyFromSupabase(): Promise<string | null> {
+  if (cachedKey && Date.now() - cachedKey.at < 10 * 60 * 1000) return cachedKey.key;
+  let key: string | null = null;
+  try {
+    const { data } = await admin().from("integration_keys").select("client_id").eq("provider", "usda").maybeSingle();
+    key = data?.client_id || null;
+  } catch { /* table not there yet */ }
+  cachedKey = { at: Date.now(), key };
+  return key;
+}
+
 export async function GET(req: NextRequest) {
   const headers = { ...corsHeaders(req), "Content-Type": "application/json" };
   const q = (req.nextUrl.searchParams.get("q") || "").trim().slice(0, 80);
   if (q.length < 2) return new Response(JSON.stringify({ foods: [] }), { headers });
 
-  const key = process.env.USDA_API_KEY || "DEMO_KEY";
+  const key = process.env.USDA_API_KEY || (await usdaKeyFromSupabase()) || "DEMO_KEY";
   try {
     const r = await fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(key)}`, {
       method: "POST",
