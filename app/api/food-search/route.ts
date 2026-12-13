@@ -72,29 +72,37 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 // ("Chicken feet", "Chicken fillet" for a salmon search). We re-order so the
 // everyday version of what was typed comes first.
 const COMMON = /\b(breast|thigh|grilled|baked|roasted|broiled|boiled|steamed|scrambled|fried|cooked|plain|whole|raw|fresh|lean|ground|white|brown|nonfat|low ?fat|2%|skinless|boneless|fillet|steak|regular)\b/;
-const ODD = /(^\w+ skin\b)|\b(?:ns as to|salad|rolls?\b|babyfood|baby food|infant|toddler|feet|tail|skin only|giblets|gizzard|liver|neck|back|wing tip|canned in|dehydrated|freeze-dried|imitation|substitute|meatless|vegetarian|dry mix|powder|pudding|stuffed|loaf|cornbread|soup|biryani|enchilada|pie|casserole|sandwich|wrap|nugget|patty|flour|noodles?|cakes?|milk|paper|chips|split|burrito|kiev|curry|breaded|cereal|bar|juice|crackers?|bread|cookies?|muffin|syrup|sauce|gravy|dip|spread|drink|beverage|frozen dessert|ice cream|candy|chocolate|pastry|lomi)\b/;
+const ODD = /(^\w+ skin\b)|\b(?:ns as to|salad|rolls?\b|babyfood|baby food|infant|toddler|feet|tail|skin only|giblets|gizzard|liver|neck|back|wing tip|canned in|dehydrated|freeze-dried|imitation|substitute|meatless|vegetarian|dry mix|powder|pudding|stuffed|loaf|cornbread|soup|biryani|enchilada|pie|casserole|sandwich|wrap|nuggets?|patty|patties|tartare|teriyaki|pilaf|dressing|croquette|raisins|nectar|flour|noodles?|cakes?|milk|paper|chips|split|burrito|kiev|curry|breaded|cereal|bar|juice|crackers?|bread|cookies?|muffin|syrup|sauce|gravy|dip|spread|drink|beverage|frozen dessert|ice cream|candy|chocolate|pastry|lomi)\b/;
 function words(s: string) { return s.toLowerCase().replace(/[^a-z0-9%\s]/g, " ").split(/\s+/).filter(Boolean); }
 function stem(w: string) { return w.replace(/(es|s)$/, ""); }
+const CATEGORY = new Set(["fish", "beef", "pork", "lamb", "cheese", "turkey", "chicken", "egg", "nut", "seed", "bean", "rice", "pasta", "bread", "milk", "yogurt"]);
 function rank(name: string, q: string): number {
   const n = name.toLowerCase();
-  const nw = new Set(words(n).map(stem));
+  const nwList = words(n).map(stem);
+  const nw = new Set(nwList);
   const qw = words(q).map(stem).filter(w => w.length > 1);
   if (!qw.length) return 0;
+  const ql = q.toLowerCase();
   let score = 0;
   const hits = qw.filter(w => nw.has(w)).length;
   score += hits * 12;
   if (hits === qw.length) score += 30;
-  // The main food (the noun the person typed that isn't a cooking word) up front.
+  // The main food (the word typed that isn't a cooking word).
   const main = qw.find(w => !COMMON.test(w)) || qw[0];
-  const firstPart = n.split(",").slice(0, 2).join(" ");
-  if (words(firstPart).map(stem).includes(main)) score += 18;
-  if (stem(words(n)[0] || "") === main) score += 8;
-  if (!nw.has(main)) score -= 20;            // doesn't even contain the main food
-  if (/\bbreast\b/.test(n)) score += 3;    // the cut most people log
-  if (ODD.test(n) && !qw.some(w => ODD.test(w))) score -= 25;
+  if (!nw.has(main)) score -= 20;
+  // USDA's plain entries read "Rice, white, cooked" / "Fish, salmon, grilled".
+  const segs = n.split(",").map(x => words(x).map(stem));
+  if (segs[0]?.[0] === main && segs[0].length === 1) score += 22;          // "Rice, …"
+  else if (segs[0]?.[0] === main) score += 12;                              // "Chicken breast, …"
+  else if (segs[0]?.length === 1 && CATEGORY.has(segs[0][0]) && segs[1]?.[0] === main) score += 20; // "Fish, salmon, …"
+  else if (segs.length === 1 && nwList.length > 1) score -= 10;             // "Pepper steak", "Orange chicken" — a dish
+  // Odd / processed items sink unless that's what was typed.
+  const odd = n.match(new RegExp(ODD.source, "g")) || [];
+  if (odd.some(m => !ql.includes(m.trim().replace(/s$/, "")))) score -= 25;
   score += Math.min(3, (n.match(new RegExp(COMMON.source, "g")) || []).length) * 4;
-  score -= (n.match(/,/g) || []).length * 2.5;
-  score -= n.length * 0.08;
+  if (/\bbreast\b/.test(n)) score += 14;   // the cut most people log
+  score -= Math.max(0, n.split(",").length - 3) * 3;
+  score -= n.length * 0.05;
   return score;
 }
 
