@@ -55,7 +55,7 @@ const CATEGORIES: { id: RivalCategory; emoji: string; name: string; desc: string
 const CATEGORY_PHOTOS: Partial<Record<RivalCategory, string>> = {
   running: "/rivals/running.webp", walking: "/rivals/walking.webp", biking: "/rivals/biking.webp",
   lifting: "/rivals/lifting.webp", swimming: "/rivals/swimming.webp", rowing: "/rivals/rowing.webp",
-  combat: "/rivals/combat.webp",
+  combat: "/rivals/combat.webp", wellness: "/rivals/wellness.webp",
 };
 
 const TIERS: {
