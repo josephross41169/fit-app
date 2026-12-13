@@ -27,7 +27,7 @@ export default function PrivacyPage() {
     }}>
       <h1 style={{ fontSize: 32, fontWeight: 900, marginBottom: 8 }}>Privacy Policy</h1>
       <p style={{ color: "#9CA3AF", fontSize: 13, marginBottom: 32 }}>
-        Last updated: April 23, 2026
+        Last updated: December 13, 2026
       </p>
 
       <p style={{ marginBottom: 20 }}>
@@ -144,6 +144,21 @@ export default function PrivacyPage() {
         information-reselling purposes. You can revoke Livelee's access at any
         time in iOS Settings → Privacy &amp; Security → Health, and deleting
         your account deletes the health data we store.
+        {"\n\n"}
+        Garmin and WHOOP: If you connect your Garmin or WHOOP account in
+        Settings → Integrations, Livelee receives your activities (type, time,
+        duration, distance, calories, heart rate, strain), daily steps and
+        sleep from that service. We use this data only to show it in your own
+        Livelee activity log and to count it toward your stats, goals, streaks
+        and challenges; workouts you import are shown on your profile like any
+        workout you log. This data is stored by our database provider (Supabase)
+        and passes through our hosting provider (Vercel); no other third party
+        receives it. We never sell or share it, never use it for advertising,
+        and it is not processed by AI systems or used to train AI models. You
+        can disconnect at any time in Settings → Integrations (we then stop
+        receiving data),
+        request a copy of your data or a correction by emailing us, and delete
+        your account to delete the data we store.
       </Section>
 
       <Section title="9. International Users">
