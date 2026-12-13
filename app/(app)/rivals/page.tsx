@@ -51,6 +51,13 @@ const CATEGORIES: { id: RivalCategory; emoji: string; name: string; desc: string
   { id: "wellness",  emoji: "🧘", name: "Wellness",      desc: "Meditation, mobility, recovery"  },
 ];
 
+// Photo for each sport card (public/rivals). Sports without one keep the emoji card.
+const CATEGORY_PHOTOS: Partial<Record<RivalCategory, string>> = {
+  running: "/rivals/running.webp", walking: "/rivals/walking.webp", biking: "/rivals/biking.webp",
+  lifting: "/rivals/lifting.webp", swimming: "/rivals/swimming.webp", rowing: "/rivals/rowing.webp",
+  combat: "/rivals/combat.webp",
+};
+
 const TIERS: {
   id: RivalTier;
   emoji: string;
@@ -150,10 +157,23 @@ function CategorySelect({ onSelect }: { onSelect: (c: RivalCategory) => void }) 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
         {CATEGORIES.map((cat, i) => {
           const isHov = hovered === cat.id;
+          const photo = CATEGORY_PHOTOS[cat.id];
+          if (photo) return (
+            <button key={cat.id} onClick={() => onSelect(cat.id)}
+              onMouseEnter={() => setHovered(cat.id)} onMouseLeave={() => setHovered(null)}
+              style={{ position: "relative", aspectRatio: "4 / 3", width: "100%", padding: 0, borderRadius: 20, overflow: "hidden", cursor: "pointer", textAlign: "left", border: `2px solid ${isHov ? "#4A9D6E" : "#1E3D34"}`, background: "#0E1311", animation: `fadeUp 0.4s ease ${i * 0.06}s both`, transition: "all 0.2s", boxShadow: isHov ? "0 0 24px rgba(74,157,110,0.35)" : "none", outline: "none" }}>
+              <img src={photo} alt="" loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", transform: isHov ? "scale(1.04)" : "scale(1)", transition: "transform 0.3s" }} />
+              <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.35) 45%, rgba(0,0,0,0) 70%)" }} />
+              <div style={{ position: "absolute", left: 14, right: 12, bottom: 12 }}>
+                <div style={{ fontWeight: 900, fontSize: 17, color: "#fff", marginBottom: 2, textShadow: "0 1px 6px rgba(0,0,0,0.6)" }}>{cat.name}</div>
+                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.85)", lineHeight: 1.35 }}>{cat.desc}</div>
+              </div>
+            </button>
+          );
           return (
             <button key={cat.id} onClick={() => onSelect(cat.id)}
               onMouseEnter={() => setHovered(cat.id)} onMouseLeave={() => setHovered(null)}
-              style={{ background: isHov ? "linear-gradient(135deg, #1A0D3E, #1E3D34)" : "#161D19", border: `2px solid ${isHov ? "#1F5F3F" : "#1E3D34"}`, borderRadius: 20, padding: "22px 16px", cursor: "pointer", textAlign: "center", animation: `fadeUp 0.4s ease ${i * 0.06}s both`, transition: "all 0.2s", boxShadow: isHov ? "0 0 24px rgba(124,58,237,0.35)" : "none", outline: "none" }}>
+              style={{ aspectRatio: "4 / 3", width: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: isHov ? "linear-gradient(135deg, #1A0D3E, #1E3D34)" : "#161D19", border: `2px solid ${isHov ? "#1F5F3F" : "#1E3D34"}`, borderRadius: 20, padding: "12px 12px", cursor: "pointer", textAlign: "center", animation: `fadeUp 0.4s ease ${i * 0.06}s both`, transition: "all 0.2s", boxShadow: isHov ? "0 0 24px rgba(124,58,237,0.35)" : "none", outline: "none" }}>
               <div style={{ fontSize: 36, marginBottom: 10 }}>{cat.emoji}</div>
               <div style={{ fontWeight: 900, fontSize: 15, color: "#F0F0F0", marginBottom: 4 }}>{cat.name}</div>
               <div style={{ fontSize: 11, color: "#9CA3AF", lineHeight: 1.4 }}>{cat.desc}</div>
