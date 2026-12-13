@@ -72,7 +72,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 // ("Chicken feet", "Chicken fillet" for a salmon search). We re-order so the
 // everyday version of what was typed comes first.
 const COMMON = /\b(breast|thigh|grilled|baked|roasted|broiled|boiled|steamed|scrambled|fried|cooked|plain|whole|raw|fresh|lean|ground|white|brown|nonfat|low ?fat|2%|skinless|boneless|fillet|steak|regular)\b/;
-const ODD = /(^\w+ skin\b)|\b(ns as to|salad|rolls?\b|babyfood|baby food|infant|toddler|feet|tail|skin only|giblets|gizzard|liver|neck|back|wing tip|canned in|dehydrated|freeze-dried|imitation|substitute|meatless|vegetarian|dry mix|powder|pudding|stuffed|loaf|cornbread|soup|biryani|enchilada|pie|casserole|sandwich|wrap|nugget|patty)/;
+const ODD = /(^\w+ skin\b)|\b(?:ns as to|salad|rolls?\b|babyfood|baby food|infant|toddler|feet|tail|skin only|giblets|gizzard|liver|neck|back|wing tip|canned in|dehydrated|freeze-dried|imitation|substitute|meatless|vegetarian|dry mix|powder|pudding|stuffed|loaf|cornbread|soup|biryani|enchilada|pie|casserole|sandwich|wrap|nugget|patty|flour|noodles?|cakes?|milk|paper|chips|split|burrito|kiev|curry|breaded|cereal|bar|juice|crackers?|bread|cookies?|muffin|syrup|sauce|gravy|dip|spread|drink|beverage|frozen dessert|ice cream|candy|chocolate|pastry|lomi)\b/;
 function words(s: string) { return s.toLowerCase().replace(/[^a-z0-9%\s]/g, " ").split(/\s+/).filter(Boolean); }
 function stem(w: string) { return w.replace(/(es|s)$/, ""); }
 function rank(name: string, q: string): number {
@@ -125,7 +125,7 @@ export async function GET(req: NextRequest) {
       body: JSON.stringify({
         query: q,
         dataType: ["Survey (FNDDS)", "Foundation", "SR Legacy"],
-        pageSize: 60,
+        pageSize: 200,
       }),
       // Same search → same answer; let Vercel cache it for a day.
       next: { revalidate: 86400 },
