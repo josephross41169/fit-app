@@ -139,12 +139,12 @@ function CategorySelect({ onSelect }: { onSelect: (c: RivalCategory) => void }) 
         @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes scanLine { 0% { transform: translateY(-100%); } 100% { transform: translateY(600%); } }
       `}</style>
-      <div style={{ background: "linear-gradient(135deg, #1A0D3E, #1E3D34, #1A0D3E)", borderRadius: 24, padding: "32px 28px", marginBottom: 32, border: "1px solid #1F5F3F55", position: "relative", overflow: "hidden", boxShadow: "0 8px 40px rgba(124,58,237,0.2)" }}>
+      <div style={{ background: "linear-gradient(135deg, #1A0D3E, #1E3D34, #1A0D3E)", borderRadius: 20, padding: "22px 22px", marginBottom: 24, border: "1px solid #1F5F3F55", position: "relative", overflow: "hidden", boxShadow: "0 8px 40px rgba(124,58,237,0.2)" }}>
         <div style={{ position: "absolute", left: 0, right: 0, height: "2px", background: "linear-gradient(90deg, transparent, #1F5F3F66, transparent)", animation: "scanLine 3s ease-in-out infinite", pointerEvents: "none" }} />
         <div style={{ textAlign: "center", position: "relative", zIndex: 1 }}>
-          <div style={{ fontSize: 52, marginBottom: 12 }}>⚔️</div>
-          <div style={{ fontWeight: 900, fontSize: 26, color: "#fff", marginBottom: 8, letterSpacing: -0.5 }}>Choose Your Battleground</div>
-          <div style={{ fontSize: 14, color: "rgba(255,255,255,0.7)", lineHeight: 1.6 }}>Pick your sport. Then pick how you want to compete.</div>
+          <div style={{ fontSize: 40, marginBottom: 8 }}>⚔️</div>
+          <div style={{ fontWeight: 900, fontSize: 22, color: "#fff", marginBottom: 6, letterSpacing: -0.5 }}>Choose Your Competition</div>
+          <div style={{ fontSize: 13, color: "rgba(255,255,255,0.7)", lineHeight: 1.6 }}>Pick your sport. Then pick how you want to compete.</div>
         </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
@@ -2713,8 +2713,14 @@ export default function RivalsPage() {
         ) : (<>
         {matchStep === "category" && (
           <>
+            <CategorySelect onSelect={(c) => {
+              setRivalCategory(c);
+              setMatchStep("competition");
+              saveDraft({ step: "competition", category: c, competition: null });
+            }} />
+
             {/* Accept a direct challenge by code */}
-            <div style={{ background: "#160F28", border: "1px solid #2A1F45", borderRadius: 16, padding: 16, marginBottom: 20, maxWidth: 460, marginLeft: "auto", marginRight: "auto" }}>
+            <div style={{ background: "#160F28", border: "1px solid #2A1F45", borderRadius: 16, padding: 16, marginTop: 24, maxWidth: 460, marginLeft: "auto", marginRight: "auto" }}>
               <div style={{ fontSize: 13, fontWeight: 800, color: "#4A9D6E", marginBottom: 8 }}>🔗 Got a challenge code?</div>
               <div style={{ display: "flex", gap: 8 }}>
                 <input
@@ -2731,11 +2737,6 @@ export default function RivalsPage() {
               {error && matchStep === "category" && <div style={{ color: "#FCA5A5", fontSize: 12, marginTop: 8 }}>{error}</div>}
             </div>
 
-            <CategorySelect onSelect={(c) => {
-              setRivalCategory(c);
-              setMatchStep("competition");
-              saveDraft({ step: "competition", category: c, competition: null });
-            }} />
           </>
         )}
 

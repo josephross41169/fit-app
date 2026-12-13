@@ -14,8 +14,8 @@ const MAX = 16;
 
 function Thumb({ src, isVideo, h }: { src: string; isVideo: (u: string) => boolean; h: number }) {
   return isVideo(src)
-    ? <video src={src} muted playsInline preload="metadata" style={{ height: h, width: "auto", maxWidth: h * 2, borderRadius: 8, display: "block", background: "#000" }} />
-    : <img src={src} alt="" loading="lazy" style={{ height: h, width: "auto", maxWidth: h * 2, borderRadius: 8, display: "block" }} />;
+    ? <video src={src} muted playsInline preload="metadata" style={{ height: h, width: Math.round(h * 0.8), objectFit: "cover", borderRadius: 8, display: "block", background: "#000" }} />
+    : <img src={src} alt="" loading="lazy" style={{ height: h, width: Math.round(h * 0.8), objectFit: "cover", borderRadius: 8, display: "block" }} />;
 }
 
 export default function HighlightBoxEditor({ shown, all, isCustom, onSave, isVideo }: {

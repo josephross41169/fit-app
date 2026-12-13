@@ -454,7 +454,11 @@ function ExerciseSearchInput({
   );
 }
 
-// -- Open Food Facts Search Component ---------------------------------------
+// -- Food library search (FIT-74) -------------------------------------------
+// Searches the USDA food library (everyday foods like "Chicken breast,
+// grilled") through /api/food-search, plus Open Food Facts for branded
+// products. All numbers come back per 100 g; picking a food opens a portion
+// row (oz, g, lb, or USDA portions like "1 breast") and the facts scale to it.
 type FoodSearchResult = {
   name: string;
   brand: string;
@@ -464,6 +468,12 @@ type FoodSearchResult = {
   fat: number;
   servingSize: string;
 };
+type LibFood = {
+  id: string; name: string; brand: string;
+  calories: number; protein: number; carbs: number; fat: number; // per 100 g
+  portions: { label: string; grams: number }[];
+};
+const UNIT_GRAMS: Record<string, number> = { oz: 28.3495, g: 1, lb: 453.592 };
 
 function FoodSearchInput({
   onSelect,
@@ -471,46 +481,88 @@ function FoodSearchInput({
   onSelect: (food: FoodSearchResult) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<FoodSearchResult[]>([]);
+  const [results, setResults] = useState<LibFood[]>([]);
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [picked, setPicked] = useState<LibFood | null>(null);
+  const [amount, setAmount] = useState("4");
+  const [unit, setUnit] = useState("oz");
   const containerRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seqRef = useRef(0);
+
+  async function searchBranded(q: string): Promise<LibFood[]> {
+    try {
+      const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&json=1&page_size=8&fields=code,product_name,nutriments,serving_size,serving_quantity,brands`;
+      const res = await fetch(url);
+      const data = await res.json();
+      return (data.products || [])
+        .filter((p: any) => p.product_name && p.nutriments)
+        .map((p: any) => {
+          const n = p.nutriments;
+          const kcal = n['energy-kcal_100g'] || (n['energy_100g'] ? n['energy_100g'] / 4.184 : 0);
+          const sq = Number(p.serving_quantity);
+          return {
+            id: `off-${p.code || p.product_name}`,
+            name: p.product_name, brand: p.brands || '',
+            calories: Math.round(kcal || 0),
+            protein: Math.round((n.proteins_100g || 0) * 10) / 10,
+            carbs: Math.round((n.carbohydrates_100g || 0) * 10) / 10,
+            fat: Math.round((n.fat_100g || 0) * 10) / 10,
+            portions: sq > 0 ? [{ label: `1 serving${p.serving_size ? ` (${p.serving_size})` : ''}`, grams: sq }] : [],
+          } as LibFood;
+        })
+        .filter((f: LibFood) => f.calories > 0 || f.protein > 0);
+    } catch { return []; }
+  }
 
   function search(q: string) {
     setQuery(q);
+    setPicked(null);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (q.length < 2) { setResults([]); setOpen(false); return; }
+    if (q.trim().length < 2) { setResults([]); setOpen(false); return; }
     debounceRef.current = setTimeout(async () => {
+      const seq = ++seqRef.current;
       setSearching(true);
-      try {
-        const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&json=1&page_size=8&fields=product_name,nutriments,serving_size,brands`;
-        const res = await fetch(url, { headers: { 'User-Agent': 'FitApp/1.0 (support@liveleeapp.com)' } });
-        const data = await res.json();
-        const products: FoodSearchResult[] = (data.products || [])
-          .filter((p: any) => p.product_name && p.nutriments)
-          .map((p: any) => {
-            const n = p.nutriments;
-            const cal = n['energy-kcal_100g'] || n['energy_100g'] ? Math.round((n['energy-kcal_100g'] || n['energy_100g'] / 4.184)) : 0;
-            return {
-              name: p.product_name || 'Unknown',
-              brand: p.brands || '',
-              calories: cal,
-              protein: Math.round((n.proteins_100g || 0) * 10) / 10,
-              carbs: Math.round((n.carbohydrates_100g || 0) * 10) / 10,
-              fat: Math.round((n.fat_100g || 0) * 10) / 10,
-              servingSize: p.serving_size || '100g',
-            };
-          })
-          .filter((p: FoodSearchResult) => p.calories > 0 || p.protein > 0);
-        setResults(products.slice(0, 8));
-        setOpen(products.length > 0);
-      } catch {
-        setResults([]);
-        setOpen(false);
-      }
+      const [lib, branded] = await Promise.all([
+        fetch(`/api/food-search?q=${encodeURIComponent(q.trim())}`).then(r => r.json()).then(d => (d.foods || []) as LibFood[]).catch(() => [] as LibFood[]),
+        searchBranded(q.trim()),
+      ]);
+      if (seq !== seqRef.current) return;
+      const all = [...lib, ...branded.slice(0, Math.max(3, 12 - lib.length))];
+      setResults(all);
+      setOpen(all.length > 0);
       setSearching(false);
-    }, 300);
+    }, 350);
+  }
+
+  function pick(food: LibFood) {
+    setPicked(food);
+    setOpen(false);
+    if (food.portions.length) { setUnit(`p:0`); setAmount("1"); }
+    else { setUnit("oz"); setAmount("4"); }
+  }
+
+  const grams = (() => {
+    const n = parseFloat(amount) || 0;
+    if (!picked) return 0;
+    if (unit.startsWith("p:")) { const p = picked.portions[parseInt(unit.slice(2))]; return p ? n * p.grams : 0; }
+    return n * (UNIT_GRAMS[unit] || 0);
+  })();
+  const scaled = picked ? {
+    calories: Math.round(picked.calories * grams / 100),
+    protein: Math.round(picked.protein * grams / 10) / 10,
+    carbs: Math.round(picked.carbs * grams / 10) / 10,
+    fat: Math.round(picked.fat * grams / 10) / 10,
+  } : null;
+
+  function add() {
+    if (!picked || !scaled || grams <= 0) return;
+    const n = parseFloat(amount) || 0;
+    const unitLabel = unit.startsWith("p:") ? (picked.portions[parseInt(unit.slice(2))]?.label || "serving") : unit;
+    const servingSize = unit.startsWith("p:") ? (n === 1 ? unitLabel : `${n} × ${unitLabel}`) : `${n} ${unitLabel}`;
+    onSelect({ name: picked.name, brand: picked.brand, ...scaled, servingSize });
+    setPicked(null); setQuery(""); setResults([]);
   }
 
   useEffect(() => {
@@ -521,19 +573,17 @@ function FoodSearchInput({
     return () => document.removeEventListener('mousedown', handle);
   }, []);
 
+  const fieldStyle = { background: "#111111", border: "1.5px solid #1B231E", borderRadius: 10, padding: "9px 10px", fontSize: 14, color: "#F0F0F0", outline: "none", boxSizing: "border-box" as const };
+
   return (
     <div ref={containerRef} style={{ position: 'relative', marginBottom: 14 }}>
       <div style={{ position: 'relative' }}>
         <input
-          style={{
-            background: "#111111", border: "1.5px solid #1B231E", borderRadius: 10,
-            padding: "9px 12px 9px 38px", fontSize: 14, color: "#F0F0F0", outline: "none",
-            width: "100%", boxSizing: "border-box" as const,
-          }}
-          placeholder="Search food database (e.g. chicken breast, oats)..."
+          style={{ ...fieldStyle, padding: "9px 12px 9px 38px", width: "100%" }}
+          placeholder="Search foods (e.g. grilled chicken, oats)..."
           value={query}
           onChange={e => search(e.target.value)}
-          onFocus={() => results.length > 0 && setOpen(true)}
+          onFocus={() => results.length > 0 && !picked && setOpen(true)}
           autoComplete="off"
         />
         <div style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 14 }}>
@@ -544,32 +594,60 @@ function FoodSearchInput({
         <div style={{
           position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 999,
           background: '#111811', border: '1.5px solid #1F5F3F', borderRadius: 12,
-          boxShadow: '0 8px 32px rgba(46,125,84,0.25)', overflow: 'hidden', marginTop: 4,
+          boxShadow: '0 8px 32px rgba(46,125,84,0.25)', overflowY: 'auto', maxHeight: 'min(360px, 55vh)', marginTop: 4,
         }}>
           {results.map((food, i) => (
             <button
-              key={i}
-              onMouseDown={() => { onSelect(food); setQuery(''); setOpen(false); setResults([]); }}
+              key={food.id + i}
+              onMouseDown={e => { e.preventDefault(); pick(food); }}
               style={{
                 display: 'block', width: '100%', textAlign: 'left',
                 padding: '10px 14px', border: 'none', background: 'transparent',
                 cursor: 'pointer', borderBottom: i < results.length - 1 ? '1px solid #1B231E' : 'none',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 13, color: '#F0F0F0' }}>{food.name}</div>
                   {food.brand && <div style={{ fontSize: 11, color: '#9CA3AF', marginTop: 1 }}>{food.brand}</div>}
                   <div style={{ fontSize: 11, color: '#4A9D6E', marginTop: 2 }}>
-                    per {food.servingSize} · {food.protein}g P · {food.carbs}g C · {food.fat}g F
+                    per 100 g · {food.protein}g P · {food.carbs}g C · {food.fat}g F
                   </div>
                 </div>
-                <div style={{ fontWeight: 800, fontSize: 14, color: '#F5A623', flexShrink: 0, marginLeft: 12 }}>
+                <div style={{ fontWeight: 800, fontSize: 14, color: '#F5A623', flexShrink: 0 }}>
                   {food.calories} cal
                 </div>
               </div>
             </button>
           ))}
+        </div>
+      )}
+      {picked && scaled && (
+        <div style={{ marginTop: 8, background: '#0D0D0D', border: '1.5px solid #1F5F3F', borderRadius: 12, padding: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start', marginBottom: 10 }}>
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#F0F0F0', minWidth: 0 }}>{picked.name}</div>
+            <button onClick={() => setPicked(null)} aria-label="Cancel" style={{ background: 'transparent', border: 'none', color: '#9CA3AF', fontSize: 18, cursor: 'pointer', lineHeight: 1, padding: 0 }}>×</button>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+            <input type="number" inputMode="decimal" min={0} step="any" value={amount} onChange={e => setAmount(e.target.value)}
+              style={{ ...fieldStyle, width: 90, flexShrink: 0, textAlign: 'center', fontWeight: 800 }} />
+            <select value={unit} onChange={e => setUnit(e.target.value)} style={{ ...fieldStyle, flex: 1, minWidth: 0 }}>
+              {picked.portions.map((p, i) => <option key={i} value={`p:${i}`}>{p.label} ({Math.round(p.grams)} g)</option>)}
+              <option value="oz">oz</option>
+              <option value="g">grams</option>
+              <option value="lb">lb</option>
+            </select>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ fontSize: 12, color: '#9CA3AF' }}>
+              <span style={{ color: '#F5A623', fontWeight: 800, fontSize: 14 }}>{scaled.calories} cal</span>
+              {' · '}{scaled.protein}g P · {scaled.carbs}g C · {scaled.fat}g F
+            </div>
+            <button onClick={add} disabled={grams <= 0}
+              style={{ background: 'linear-gradient(135deg,#1F5F3F,#4A9D6E)', border: 'none', borderRadius: 10, padding: '9px 18px', color: '#fff', fontWeight: 800, fontSize: 13, cursor: grams > 0 ? 'pointer' : 'default', opacity: grams > 0 ? 1 : 0.5 }}>
+              + Add
+            </button>
+          </div>
         </div>
       )}
     </div>

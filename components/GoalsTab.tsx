@@ -202,6 +202,32 @@ function GoalCard({ goal, onChange }: { goal: Goal; onChange: () => void }) {
   );
 }
 
+// Goal picker: generic categories first ("Running", "Lifting"…). Tapping one
+// asks for the specifics (miles or minutes, how many, how long).
+type GoalOpt = { label: string; metric: GoalMetric; filter: string | null; unit: string; ask: string; defaultTarget: number; defaultDays: number; title: (n: number) => string };
+const GOAL_CATEGORIES: { id: string; emoji: string; name: string; opts: GoalOpt[] }[] = [
+  { id: "workouts", emoji: "💪", name: "Workouts", opts: [
+    { label: "Workouts", metric: "workout_count", filter: null, unit: "workouts", ask: "How many workouts?", defaultTarget: 4, defaultDays: 7, title: n => `${n} workouts` },
+  ]},
+  ...([["running", "🏃", "Running", "Run"], ["cycling", "🚴", "Cycling", "Bike"], ["walking", "🚶", "Walking", "Walk"], ["swimming", "🏊", "Swimming", "Swim"]] as const).map(([id, emoji, name, verb]) => ({
+    id, emoji, name, opts: [
+      { label: "Distance", metric: "cardio_distance" as GoalMetric, filter: id === "cycling" ? "biking" : id, unit: "miles", ask: "How many miles?", defaultTarget: id === "cycling" ? 50 : id === "swimming" ? 3 : 15, defaultDays: 7, title: (n: number) => `${verb} ${n} miles` },
+      { label: "Time", metric: "cardio_duration" as GoalMetric, filter: id === "cycling" ? "biking" : id, unit: "min", ask: "How many minutes?", defaultTarget: 300, defaultDays: 30, title: (n: number) => `${verb} ${n} minutes` },
+    ],
+  })),
+  { id: "lifting", emoji: "🏋️", name: "Lifting", opts: [
+    { label: "Bench", metric: "lift_pr", filter: "bench", unit: "lbs", ask: "What weight? (lbs)", defaultTarget: 225, defaultDays: 90, title: n => `Bench ${n} lbs` },
+    { label: "Squat", metric: "lift_pr", filter: "squat", unit: "lbs", ask: "What weight? (lbs)", defaultTarget: 315, defaultDays: 90, title: n => `Squat ${n} lbs` },
+    { label: "Deadlift", metric: "lift_pr", filter: "deadlift", unit: "lbs", ask: "What weight? (lbs)", defaultTarget: 405, defaultDays: 90, title: n => `Deadlift ${n} lbs` },
+  ]},
+  { id: "streak", emoji: "🔥", name: "Workout streak", opts: [
+    { label: "Streak", metric: "workout_streak", filter: null, unit: "days", ask: "How many days in a row?", defaultTarget: 30, defaultDays: 30, title: n => `${n}-day workout streak` },
+  ]},
+  { id: "protein", emoji: "🥩", name: "Protein", opts: [
+    { label: "Protein", metric: "nutrition_avg", filter: "protein", unit: "g", ask: "Grams of protein per day?", defaultTarget: 150, defaultDays: 7, title: n => `Average ${n}g protein a day` },
+  ]},
+];
+
 // ─── Create goal modal ─────────────────────────────────────────────────
 
 export function CreateGoalModal({
@@ -223,6 +249,31 @@ export function CreateGoalModal({
   const [days, setDays] = useState<number>(7);
   const [customEndDate, setCustomEndDate] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+  const [catId, setCatId] = useState<string | null>(null);
+  const [optIdx, setOptIdx] = useState(0);
+  const [titleTouched, setTitleTouched] = useState(false);
+  const cat = GOAL_CATEGORIES.find(c => c.id === catId) || null;
+
+  function applyOpt(o: GoalOpt, keepTarget = false) {
+    setMetric(o.metric); setFilter(o.filter || ""); setUnit(o.unit);
+    const n = keepTarget ? target : o.defaultTarget;
+    if (!keepTarget) { setTarget(o.defaultTarget); setDays(o.defaultDays); setCustomEndDate(""); }
+    if (!titleTouched) setTitle(o.title(n));
+  }
+  function pickCategory(id: string) {
+    const c = GOAL_CATEGORIES.find(x => x.id === id);
+    if (!c) return;
+    setCatId(id); setOptIdx(0); setTemplateId(id); setEmoji(c.emoji); setTitleTouched(false);
+    const o = c.opts[0];
+    setMetric(o.metric); setFilter(o.filter || ""); setUnit(o.unit);
+    setTarget(o.defaultTarget); setDays(o.defaultDays); setCustomEndDate("");
+    setTitle(o.title(o.defaultTarget));
+    setStep("details");
+  }
+  function changeTarget(n: number) {
+    setTarget(n);
+    if (cat && !titleTouched && n > 0) setTitle(cat.opts[optIdx].title(n));
+  }
 
   function pickTemplate(id: string) {
     const t = GOAL_TEMPLATES.find(x => x.id === id);
@@ -240,6 +291,7 @@ export function CreateGoalModal({
 
   function pickCustom() {
     setTemplateId(null);
+    setCatId(null);
     setTitle("");
     setEmoji("🎯");
     setMetric("workout_count");
@@ -321,20 +373,16 @@ export function CreateGoalModal({
 
         {step === "pick" ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {GOAL_TEMPLATES.map(t => (
-              <button key={t.id} onClick={() => pickTemplate(t.id)} style={{
+            {GOAL_CATEGORIES.map(c => (
+              <button key={c.id} onClick={() => pickCategory(c.id)} style={{
                 display: "flex", alignItems: "center", gap: 12,
-                padding: "12px 14px", borderRadius: 12,
+                padding: "14px 14px", borderRadius: 12,
                 background: C.card, border: `1px solid ${C.purpleBorder}`,
                 cursor: "pointer", textAlign: "left", color: C.text,
               }}>
-                <span style={{ fontSize: 22 }}>{t.emoji}</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>{t.title}</div>
-                  <div style={{ fontSize: 11, color: C.sub }}>
-                    {t.defaultTarget} {t.unit} · {t.defaultDays} days
-                  </div>
-                </div>
+                <span style={{ fontSize: 22 }}>{c.emoji}</span>
+                <div style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 14 }}>{c.name}</div>
+                <span style={{ color: C.sub, fontSize: 18 }}>›</span>
               </button>
             ))}
             <button onClick={pickCustom} style={{
@@ -345,6 +393,35 @@ export function CreateGoalModal({
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {cat ? (<>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 26 }}>{cat.emoji}</span>
+                <div style={{ fontWeight: 900, fontSize: 17, color: C.text }}>{cat.name}</div>
+              </div>
+              {cat.opts.length > 1 && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {cat.opts.map((o, i) => (
+                    <button key={o.label} onClick={() => { setOptIdx(i); applyOpt(o); }} style={{
+                      flex: 1, minWidth: 80, padding: "9px 12px", borderRadius: 99, border: "none",
+                      background: optIdx === i ? C.purple : C.card, color: optIdx === i ? "#fff" : C.sub,
+                      fontWeight: 800, fontSize: 13, cursor: "pointer",
+                    }}>{o.label}</button>
+                  ))}
+                </div>
+              )}
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: C.sub, display: "block", marginBottom: 5 }}>{cat.opts[optIdx].ask.toUpperCase()}</label>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <input style={{ ...iStyle, fontSize: 22, fontWeight: 900, textAlign: "center" }} type="number" inputMode="decimal" min={0}
+                    value={target || ""} onChange={e => changeTarget(parseFloat(e.target.value) || 0)} />
+                  <span style={{ color: C.sub, fontWeight: 800, fontSize: 14, minWidth: 60 }}>{unit}</span>
+                </div>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: C.sub, display: "block", marginBottom: 5 }}>GOAL NAME</label>
+                <input style={iStyle} value={title} onChange={e => { setTitle(e.target.value); setTitleTouched(true); }} />
+              </div>
+            </>) : (<>
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: C.sub, display: "block", marginBottom: 5 }}>TITLE</label>
               <input style={iStyle} value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Run 15 miles this week" />
@@ -383,6 +460,7 @@ export function CreateGoalModal({
                 </div>
               </div>
             )}
+            </>)}
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: C.sub, display: "block", marginBottom: 5 }}>TIME WINDOW</label>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>

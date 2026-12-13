@@ -164,7 +164,7 @@ function AllPhotosModal({ photos, onClose, onSelectPhoto }: { photos: string[]; 
       <div onClick={(e) => e.stopPropagation()} style={{ flex: 1, overflowY: 'auto', padding: '16px clamp(12px, 4vw, 32px) 32px', maxWidth: 1200, width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
           <div style={{ display: 'grid', gap: 6, gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' }}>
             {photos.map((src, idx) => (
-              <button key={idx} onClick={() => onSelectPhoto(src)} style={{ padding: 0, border: 'none', borderRadius: 4, overflow: 'hidden', cursor: 'pointer', background: '#161D19', aspectRatio: '1', display: 'block' }}>
+              <button key={idx} onClick={() => onSelectPhoto(src)} style={{ padding: 0, border: 'none', borderRadius: 4, overflow: 'hidden', cursor: 'pointer', background: '#161D19', aspectRatio: '4 / 5', display: 'block' }}>
                 <img src={ImagePresets.thumb(src)} loading='lazy' style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} alt='' />
               </button>
             ))}
@@ -1887,7 +1887,15 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
   // Photos the owner hand-picked for the Highlights box (users.highlight_box).
   // null = automatic (favorites first, then newest post photos).
   const [boxPhotos, setBoxPhotos] = useState<string[] | null>(null);
-  const avatarSize = isMobile ? 220 : 340;
+  // Mobile: the photo fills most of the screen width (up to 300px) so it
+  // doesn't float in a big empty band under the banner.
+  const [vw, setVw] = useState(() => typeof window !== "undefined" ? window.innerWidth : 390);
+  useEffect(() => {
+    const onResize = () => setVw(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const avatarSize = isMobile ? Math.round(Math.min(300, Math.max(240, vw * 0.74))) : 340;
 
   const [profile,setProfile] = useState({
     name: "",
@@ -3746,7 +3754,7 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
              Avatar is 184px so we lift -92px to half-overlap. margin-bottom: 100px
              reserves space for the bottom half of the avatar circle so the
              "Edit Profile" button below it has clearance and doesn't get covered. */
-          .profile-avatar-col { order: 2 !important; margin-top: 16px !important; margin-bottom: 16px !important; z-index: 5 !important; position: relative !important; padding: 0 !important; width: 100% !important; align-items: center !important; display: flex !important; flex-direction: column !important; }
+          .profile-avatar-col { order: 2 !important; margin-top: -32px !important; margin-bottom: 8px !important; z-index: 5 !important; position: relative !important; padding: 0 !important; width: 100% !important; align-items: center !important; display: flex !important; flex-direction: column !important; }
           .profile-banner-block { order: 1 !important; min-width: unset !important; width: 100% !important; border-radius: 0 !important; }
           /* Shorter banner on mobile — 320px was eating half the viewport */
           .profile-banner-label { border-radius: 0 !important; height: 180px !important; }

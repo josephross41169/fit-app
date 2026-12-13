@@ -736,7 +736,7 @@ function HighlightTile({ url }: { url: string }) {
         style={{
           position: "relative",
           width: tileSize,
-          height: tileSize,
+          aspectRatio: "4 / 5",
           flexShrink: 0,
           borderRadius: 12,
           overflow: "hidden",

@@ -128,62 +128,43 @@ export function TileGrid({ tiles, onOpen, wide = false }: { tiles: TileSpec[]; o
 }
 
 /**
- * Highlights preview: photos laid out in uniform-height rows ("justified"
- * rows) using each photo's REAL aspect ratio, so portrait, landscape and
- * square shots coexist with identical heights and gaps and nothing is
- * cropped. Rows are packed greedily (skipping photos that don't fit so the
- * next one can fill the gap) and centered.
+ * Highlights preview: every photo shows in the same 4:5 frame (like posts),
+ * cropped to fill, in up to `rows` centered rows. Uniform on desktop and
+ * mobile no matter what shape the original photo was.
  */
 export function JustifiedThumbs({ urls, rows = 2, gap = 6, isVideo }: {
   urls: string[]; rows?: number; gap?: number; isVideo: (u: string) => boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const [ars, setArs] = useState<Record<string, number>>({});
   useEffect(() => {
     const el = ref.current; if (!el) return;
     const ro = new ResizeObserver(([e]) => setBox({ w: e.contentRect.width, h: e.contentRect.height }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const setAr = (u: string, w: number, h: number) => {
-    // -1 marks a photo that failed to load — it's skipped in the layout.
-    setArs(a => (a[u] !== undefined ? a : { ...a, [u]: w > 0 && h > 0 ? w / h : -1 }));
-  };
-  // Wait until every photo's size is known (or 1.5s) so rows don't reshuffle.
-  const [timedOut, setTimedOut] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setTimedOut(true), 1500); return () => clearTimeout(t); }, []);
-  const ready = timedOut || urls.every(u => ars[u] !== undefined);
-  const H = box.h ? Math.floor((box.h - gap * (rows - 1)) / rows) : 0;
-  const layout: { u: string; w: number }[][] = [];
-  if (ready && H > 0 && box.w > 0) {
-    const used = new Set<string>();
-    for (let r = 0; r < rows; r++) {
-      const row: { u: string; w: number }[] = []; let width = 0;
-      for (const u of urls) {
-        if (used.has(u) || !(ars[u] > 0)) continue;
-        const w = Math.round(ars[u] * H);
-        const add = (row.length ? gap : 0) + w;
-        if (width + add <= box.w) { row.push({ u, w }); used.add(u); width += add; }
-      }
-      if (row.length) layout.push(row);
-    }
+  let H = box.h ? Math.floor((box.h - gap * (rows - 1)) / rows) : 0;
+  let W = Math.round(H * 0.8);
+  // Never fewer than 3 per row: shrink the tiles if the box is narrow.
+  if (W > 0 && box.w > 0 && Math.floor((box.w + gap) / (W + gap)) < 3) {
+    W = Math.floor((box.w - gap * 2) / 3); H = Math.round(W / 0.8);
   }
+  const perRow = W > 0 ? Math.max(1, Math.floor((box.w + gap) / (W + gap))) : 0;
+  const layout: string[][] = [];
+  if (perRow) for (let r = 0; r < rows; r++) {
+    const row = urls.slice(r * perRow, (r + 1) * perRow);
+    if (row.length) layout.push(row);
+  }
+  const cell = { width: W, height: H, borderRadius: 8, objectFit: "cover" as const, flexShrink: 0, background: "#000", display: "block" };
   return (
     <div ref={ref} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap, overflow: "hidden" }}>
       {layout.map((row, i) => (
         <div key={i} style={{ display: "flex", justifyContent: "center", gap, height: H, flexShrink: 0 }}>
-          {row.map(({ u, w }) => isVideo(u)
-            ? <video key={u} src={u} muted playsInline preload="metadata" style={{ width: w, height: H, borderRadius: 8, objectFit: "contain", background: "#000", flexShrink: 0 }} />
-            : <img key={u} src={u} alt="" style={{ width: w, height: H, borderRadius: 8, objectFit: "contain", flexShrink: 0 }} />)}
+          {row.map(u => isVideo(u)
+            ? <video key={u} src={u} muted playsInline preload="metadata" style={cell} />
+            : <img key={u} src={u} alt="" loading="lazy" decoding="async" style={cell} />)}
         </div>
       ))}
-      {/* Off-screen loaders that read each photo's natural size. */}
-      <div aria-hidden style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>
-        {urls.map(u => isVideo(u)
-          ? <video key={u} src={u} muted playsInline preload="metadata" onLoadedMetadata={e => setAr(u, e.currentTarget.videoWidth, e.currentTarget.videoHeight)} onError={() => setAr(u, 0, 0)} />
-          : <img key={u} src={u} alt="" onLoad={e => setAr(u, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} onError={() => setAr(u, 0, 0)} />)}
-      </div>
     </div>
   );
 }
