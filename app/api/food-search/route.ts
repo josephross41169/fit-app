@@ -67,6 +67,37 @@ function tidy(name: string): string {
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+// ── Ranking ──────────────────────────────────────────────────────────────────
+// USDA returns results in its own order, which often puts odd items first
+// ("Chicken feet", "Chicken fillet" for a salmon search). We re-order so the
+// everyday version of what was typed comes first.
+const COMMON = /\b(breast|thigh|grilled|baked|roasted|broiled|boiled|steamed|scrambled|fried|cooked|plain|whole|raw|fresh|lean|ground|white|brown|nonfat|low ?fat|2%|skinless|boneless|fillet|steak|regular)\b/;
+const ODD = /(^\w+ skin\b)|\b(ns as to|salad|rolls?\b|babyfood|baby food|infant|toddler|feet|tail|skin only|giblets|gizzard|liver|neck|back|wing tip|canned in|dehydrated|freeze-dried|imitation|substitute|meatless|vegetarian|dry mix|powder|pudding|stuffed|loaf|cornbread|soup|biryani|enchilada|pie|casserole|sandwich|wrap|nugget|patty)/;
+function words(s: string) { return s.toLowerCase().replace(/[^a-z0-9%\s]/g, " ").split(/\s+/).filter(Boolean); }
+function stem(w: string) { return w.replace(/(es|s)$/, ""); }
+function rank(name: string, q: string): number {
+  const n = name.toLowerCase();
+  const nw = new Set(words(n).map(stem));
+  const qw = words(q).map(stem).filter(w => w.length > 1);
+  if (!qw.length) return 0;
+  let score = 0;
+  const hits = qw.filter(w => nw.has(w)).length;
+  score += hits * 12;
+  if (hits === qw.length) score += 30;
+  // The main food (the noun the person typed that isn't a cooking word) up front.
+  const main = qw.find(w => !COMMON.test(w)) || qw[0];
+  const firstPart = n.split(",").slice(0, 2).join(" ");
+  if (words(firstPart).map(stem).includes(main)) score += 18;
+  if (stem(words(n)[0] || "") === main) score += 8;
+  if (!nw.has(main)) score -= 20;            // doesn't even contain the main food
+  if (/\bbreast\b/.test(n)) score += 3;    // the cut most people log
+  if (ODD.test(n) && !qw.some(w => ODD.test(w))) score -= 25;
+  score += Math.min(3, (n.match(new RegExp(COMMON.source, "g")) || []).length) * 4;
+  score -= (n.match(/,/g) || []).length * 2.5;
+  score -= n.length * 0.08;
+  return score;
+}
+
 // The key can also live in Supabase (table integration_keys, provider "usda"),
 // so it can be set without Vercel.
 let cachedKey: { at: number; key: string | null } | null = null;
@@ -94,7 +125,7 @@ export async function GET(req: NextRequest) {
       body: JSON.stringify({
         query: q,
         dataType: ["Survey (FNDDS)", "Foundation", "SR Legacy"],
-        pageSize: 25,
+        pageSize: 60,
       }),
       // Same search → same answer; let Vercel cache it for a day.
       next: { revalidate: 86400 },
@@ -126,8 +157,11 @@ export async function GET(req: NextRequest) {
       }
       seen.add(k);
       foods.push({ id: String(f.fdcId), name, brand: "", calories, protein, carbs, fat, portions, source: "usda" });
-      if (foods.length >= 12) break;
     }
+    // Most likely match first: the food the person typed, in its everyday
+    // form ("Fish, salmon, grilled" before "Chicken fillet, grilled").
+    foods.sort((a, b) => rank(b.name, q) - rank(a.name, q));
+    foods.splice(12);
     return new Response(JSON.stringify({ foods }), {
       headers: { ...headers, "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=604800" },
     });
