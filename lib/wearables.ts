@@ -93,7 +93,7 @@ export async function startAuth(p: Provider, userId: string, native: boolean): P
 }
 
 const TOKEN_URL: Record<Provider, string> = {
-  garmin: "https://diauth.garmin.com/di-oauth2-service/oauth/token",
+  garmin: "https://connectapi.garmin.com/di-oauth2-service/oauth/token",
   whoop: "https://api.prod.whoop.com/oauth/oauth2/token",
 };
 
