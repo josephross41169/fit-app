@@ -3750,11 +3750,9 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
           }
           .profile-layout > * { width: 100% !important; min-width: unset !important; max-width: 100% !important; }
           .profile-header-wrap { flex-direction: column !important; align-items: center !important; text-align: center !important; gap: 0 !important; }
-          /* Lift avatar enough that it cleanly overlaps the bottom edge of the banner.
-             Avatar is 184px so we lift -92px to half-overlap. margin-bottom: 100px
-             reserves space for the bottom half of the avatar circle so the
-             "Edit Profile" button below it has clearance and doesn't get covered. */
-          .profile-avatar-col { order: 2 !important; margin-top: -32px !important; margin-bottom: 8px !important; z-index: 5 !important; position: relative !important; padding: 0 !important; width: 100% !important; align-items: center !important; display: flex !important; flex-direction: column !important; }
+          /* Avatar sits below the banner block (which ends with the stats and the
+             "Edit Profile" button) with a small gap, so it never covers that button. */
+          .profile-avatar-col { order: 2 !important; margin-top: 16px !important; margin-bottom: 8px !important; z-index: 5 !important; position: relative !important; padding: 0 !important; width: 100% !important; align-items: center !important; display: flex !important; flex-direction: column !important; }
           .profile-banner-block { order: 1 !important; min-width: unset !important; width: 100% !important; border-radius: 0 !important; }
           /* Shorter banner on mobile — 320px was eating half the viewport */
           .profile-banner-label { border-radius: 0 !important; height: 180px !important; }
