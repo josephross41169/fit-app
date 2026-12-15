@@ -5,6 +5,7 @@
 // outdoor workouts, water, steps, photos…); the rest you tap to check off.
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { supabase } from "@/lib/supabase";
 import { SOLO_PRESETS, type SoloPreset } from "@/lib/groupChallenges";
 
@@ -136,12 +137,15 @@ export default function SoloChallenges() {
       {active.map(c => <ChallengeCard key={c.id} c={c} busy={busy} onToggle={toggle} onQuit={quit} />)}
       {ended.map(c => <ChallengeCard key={c.id} c={c} busy={busy} onToggle={toggle} onQuit={quit} />)}
 
-      {showPicker && (
+      {/* Portal: the profile page sits inside a sliding (transformed) container,
+          which would trap a position:fixed modal off-screen. */}
+      {showPicker && typeof document !== "undefined" && createPortal(
         <Picker
           activePresets={new Set(active.map(c => c.preset))}
           onClose={() => setShowPicker(false)}
           onStarted={() => { setShowPicker(false); load(); }}
-        />
+        />,
+        document.body,
       )}
     </div>
   );
