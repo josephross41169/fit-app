@@ -228,6 +228,13 @@ const GOAL_CATEGORIES: { id: string; emoji: string; name: string; opts: GoalOpt[
   ]},
 ];
 
+// Photo for each goal card (same art as the Rivals sports).
+const GOAL_PHOTOS: Record<string, string> = {
+  workouts: "/rivals/combat.webp", running: "/rivals/running.webp", cycling: "/rivals/biking.webp",
+  walking: "/rivals/walking.webp", swimming: "/rivals/swimming.webp", lifting: "/rivals/lifting.webp",
+  streak: "/rivals/streak.webp", protein: "/rivals/protein.webp",
+};
+
 // ─── Create goal modal ─────────────────────────────────────────────────
 
 export function CreateGoalModal({
@@ -373,18 +380,29 @@ export function CreateGoalModal({
 
         {step === "pick" ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {GOAL_CATEGORIES.map(c => (
-              <button key={c.id} onClick={() => pickCategory(c.id)} style={{
-                display: "flex", alignItems: "center", gap: 12,
-                padding: "14px 14px", borderRadius: 12,
-                background: C.card, border: `1px solid ${C.purpleBorder}`,
-                cursor: "pointer", textAlign: "left", color: C.text,
-              }}>
-                <span style={{ fontSize: 22 }}>{c.emoji}</span>
-                <div style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 14 }}>{c.name}</div>
-                <span style={{ color: C.sub, fontSize: 18 }}>›</span>
-              </button>
-            ))}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+              {GOAL_CATEGORIES.map(c => {
+                const photo = GOAL_PHOTOS[c.id];
+                return (
+                  <button key={c.id} onClick={() => pickCategory(c.id)} style={{
+                    position: "relative", aspectRatio: "4 / 3", width: "100%", padding: 0,
+                    borderRadius: 16, overflow: "hidden", cursor: "pointer", textAlign: "left",
+                    border: "2px solid #1E3D34", background: "#161D19", color: C.text,
+                  }}>
+                    {photo ? (<>
+                      <img src={photo} alt="" loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+                      <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 45%, rgba(0,0,0,0) 70%)" }} />
+                      <div style={{ position: "absolute", left: 12, right: 10, bottom: 10, fontWeight: 900, fontSize: 15, color: "#fff", textShadow: "0 1px 6px rgba(0,0,0,0.6)" }}>{c.name}</div>
+                    </>) : (
+                      <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                        <span style={{ fontSize: 30 }}>{c.emoji}</span>
+                        <span style={{ fontWeight: 900, fontSize: 15 }}>{c.name}</span>
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
             <button onClick={pickCustom} style={{
               padding: "12px 14px", borderRadius: 12,
               background: "transparent", border: `1.5px dashed ${C.purpleBorder}`,
