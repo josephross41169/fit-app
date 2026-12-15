@@ -14,7 +14,9 @@ export type MetricKey =
   | "meal" | "protein_g" | "water_oz"
   | "cold_plunge" | "sauna" | "meditation" | "yoga" | "wellness"
   // "day" metrics: 1 on days a threshold is hit
-  | "steps_10k_day" | "protein_day" | "water_day";
+  | "steps_10k_day" | "protein_day" | "water_day"
+  // Used by solo challenges (Goals tab)
+  | "workout_45" | "outdoor_workout" | "progress_photo" | "pushups" | "squats";
 
 export type TaskDef = {
   key: MetricKey;
@@ -56,7 +58,13 @@ export type DailyTask = {
   min?: number;
   manual?: boolean;      // can be checked off by hand
   restPerWeek?: number;  // allowed misses per 7-day block (75 Soft workouts)
+  ramp?: { start: number; step: number }; // daily target grows: start + step × day#
 };
+/** The target for a task on a given day of a challenge (ramped tasks grow). */
+export function taskMin(t: DailyTask, startDate: string, day: string): number {
+  if (t.ramp) return t.ramp.start + t.ramp.step * Math.max(0, daysBetween(startDate, day));
+  return t.min ?? 1;
+}
 
 export type ChallengeRow = {
   id: string; group_id: string; created_by: string | null;
@@ -122,6 +130,102 @@ export const PRESETS: Preset[] = [
 ];
 export const PRESET_BY_ID: Record<string, Preset> = Object.fromEntries(PRESETS.map(p => [p.id, p]));
 
+// ── Solo challenges (Goals tab) ─────────────────────────────────────────────
+// Same daily-checklist engine, done on your own. Tasks with a `metric` tick
+// themselves from what you log; `manual` tasks you check off by hand (a task
+// can be both — e.g. water ticks itself if you log it, or tap it).
+export const SOLO_LOG_COLUMNS =
+  "user_id, log_type, logged_at, created_at, exercises, cardio, workout_category, workout_duration_min, wellness_type, wellness_duration_min, steps, meal_type, protein_g, water_oz, notes, photo_url, is_outdoor";
+export type SoloPreset = {
+  id: string; name: string; emoji: string; blurb: string; days: number; strict: boolean;
+  photo?: string; tasks: DailyTask[];
+};
+export const SOLO_PRESETS: SoloPreset[] = [
+  {
+    id: "75_hard", name: "75 Hard", emoji: "🔥", days: 75, strict: true, photo: "/rivals/streak.webp",
+    blurb: "2 workouts (one outside), a gallon of water, diet, reading, photo — 75 days, miss one and restart",
+    tasks: [
+      { id: "workouts", label: "Two 45-min workouts", emoji: "💪", metric: "workout_45", min: 2 },
+      { id: "outdoor", label: "One workout outdoors", emoji: "🌳", metric: "outdoor_workout", min: 1 },
+      { id: "water", label: "Drink a gallon of water", emoji: "💧", metric: "water_oz", min: 128, manual: true },
+      { id: "diet", label: "Follow your diet, no cheat meals", emoji: "🥗", manual: true },
+      { id: "alcohol", label: "No alcohol", emoji: "🚫", manual: true },
+      { id: "read", label: "Read 10 pages", emoji: "📖", manual: true },
+      { id: "photo", label: "Take a progress photo", emoji: "📸", metric: "progress_photo", min: 1, manual: true },
+    ],
+  },
+  {
+    id: "75_medium", name: "75 Medium", emoji: "⚡", days: 75, strict: true, photo: "/rivals/lifting.webp",
+    blurb: "One 45-min workout (1 rest day a week), 3L water, diet, reading, mindfulness",
+    tasks: [
+      { id: "workout", label: "45-min workout (1 rest day a week)", emoji: "💪", metric: "workout_45", min: 1, restPerWeek: 1 },
+      { id: "water", label: "Drink 3 liters of water", emoji: "💧", metric: "water_oz", min: 101, manual: true },
+      { id: "diet", label: "Follow your diet", emoji: "🥗", manual: true },
+      { id: "read", label: "Read 10 pages", emoji: "📖", manual: true },
+      { id: "mind", label: "10 min of mindfulness", emoji: "🧘", metric: "meditation", min: 1, manual: true },
+    ],
+  },
+  {
+    id: "75_soft", name: "75 Soft", emoji: "🌤️", days: 75, strict: true, photo: "/rivals/running.webp",
+    blurb: "Work out daily (1 rest day a week), eat well, 3L water, read 10 pages",
+    tasks: [
+      { id: "workout", label: "Work out (1 rest day a week)", emoji: "💪", metric: "workout", min: 1, restPerWeek: 1 },
+      { id: "diet", label: "Eat well, drink only socially", emoji: "🥗", manual: true },
+      { id: "water", label: "Drink 3 liters of water", emoji: "💧", metric: "water_oz", min: 101, manual: true },
+      { id: "read", label: "Read 10 pages", emoji: "📖", manual: true },
+    ],
+  },
+  {
+    id: "30_day_streak", name: "30-Day Workout Streak", emoji: "📅", days: 30, strict: true, photo: "/rivals/combat.webp",
+    blurb: "Log a workout every day for 30 days",
+    tasks: [{ id: "workout", label: "Log a workout", emoji: "💪", metric: "workout", min: 1 }],
+  },
+  {
+    id: "10k_steps", name: "10K Steps a Day", emoji: "👟", days: 30, strict: false, photo: "/rivals/walking.webp",
+    blurb: "10,000 steps every day for 30 days",
+    tasks: [{ id: "steps", label: "Walk 10,000 steps", emoji: "👟", metric: "steps", min: 10000 }],
+  },
+  {
+    id: "run_streak", name: "Run Streak", emoji: "🏃", days: 30, strict: true, photo: "/rivals/running.webp",
+    blurb: "Run at least 1 mile every day for 30 days",
+    tasks: [{ id: "run", label: "Run 1 mile", emoji: "🏃", metric: "run_mi", min: 1 }],
+  },
+  {
+    id: "pushups_30", name: "30-Day Push-ups", emoji: "💥", days: 30, strict: false, photo: "/rivals/combat.webp",
+    blurb: "Start at 10 push-ups, add 2 more each day (68 on day 30)",
+    tasks: [{ id: "pushups", label: "Push-ups", emoji: "💥", metric: "pushups", ramp: { start: 10, step: 2 }, manual: true }],
+  },
+  {
+    id: "squats_30", name: "30-Day Squats", emoji: "🦵", days: 30, strict: false, photo: "/rivals/lifting.webp",
+    blurb: "Start at 20 squats, add 3 more each day (107 on day 30)",
+    tasks: [{ id: "squats", label: "Bodyweight squats", emoji: "🦵", metric: "squats", ramp: { start: 20, step: 3 }, manual: true }],
+  },
+  {
+    id: "21_cold_plunge", name: "21-Day Cold Plunge", emoji: "🧊", days: 21, strict: true, photo: "/rivals/wellness.webp",
+    blurb: "Cold plunge or ice bath every day for 21 days",
+    tasks: [{ id: "plunge", label: "Cold plunge", emoji: "🧊", metric: "cold_plunge", min: 1, manual: true }],
+  },
+  {
+    id: "gallon_30", name: "Gallon a Day", emoji: "💧", days: 30, strict: false, photo: "/rivals/swimming.webp",
+    blurb: "Drink a gallon (128 oz) of water every day for 30 days",
+    tasks: [{ id: "water", label: "Drink a gallon of water", emoji: "💧", metric: "water_oz", min: 128, manual: true }],
+  },
+  {
+    id: "dry_30", name: "Dry Month", emoji: "🚫", days: 30, strict: true,
+    blurb: "No alcohol for 30 days",
+    tasks: [{ id: "alcohol", label: "No alcohol today", emoji: "🚫", manual: true }],
+  },
+  {
+    id: "clean_eating_30", name: "Clean Eating 30", emoji: "🥗", days: 30, strict: false, photo: "/rivals/protein.webp",
+    blurb: "Log 3+ meals and skip junk food for 30 days",
+    tasks: [
+      { id: "meals", label: "Log 3+ meals", emoji: "🥗", metric: "meal", min: 3 },
+      { id: "junk", label: "No junk food or sweets", emoji: "🍩", manual: true },
+    ],
+  },
+];
+export const SOLO_PRESET_BY_ID: Record<string, SoloPreset> = Object.fromEntries(SOLO_PRESETS.map(p => [p.id, p]));
+
 // ── Dates ───────────────────────────────────────────────────────────────────
 // Days are "YYYY-MM-DD" strings. The viewer's timezone offset (minutes, as
 // from Date#getTimezoneOffset) is used to bucket log timestamps into days.
@@ -169,8 +273,17 @@ export function metricsByUserDay(logs: any[], tzOffsetMin = 0): Record<string, R
       bump(m, "workout", 1);
       const exs = Array.isArray(r.exercises) ? r.exercises.filter((e: any) => e?.name) : [];
       if (exs.length) bump(m, "lift", 1);
+      // Push-up / squat reps (for the 30-day rep challenges)
+      for (const e of exs) {
+        const nm = String(e.name || "").toLowerCase();
+        const kind: MetricKey | null = /push[\s-]?ups?\b|pushups?\b/.test(nm) ? "pushups" : /squat/.test(nm) && (e.bodyweight || !num(e.weight)) && !/barbell|hack|goblet|smith|leg press/.test(nm) ? "squats" : null;
+        if (!kind) continue;
+        const arr = Array.isArray(e.repsArr) && e.repsArr.length ? e.repsArr : Array(parseInt(String(e.sets)) || 1).fill(e.reps);
+        bump(m, kind, arr.reduce((s: number, x: any) => s + num(x), 0));
+      }
       const cardio = Array.isArray(r.cardio) ? r.cardio.filter(Boolean) : [];
       let cardioMin = 0;
+      let outdoor = r.is_outdoor === true;
       for (const c of cardio) {
         const kind = `${c.type || ""} ${c.run_type || ""}`.toLowerCase();
         const dist = num(c.distance) || num(c.miles);
@@ -178,8 +291,16 @@ export function metricsByUserDay(logs: any[], tzOffsetMin = 0): Record<string, R
         else if (/walk|hik/.test(kind)) bump(m, "walk_mi", dist);
         else if (/bik|cycl|spin/.test(kind)) bump(m, "bike_mi", dist);
         cardioMin += num(c.duration);
+        // Outdoor: outdoor/trail runs, walks, hikes and rides (not treadmill / spin)
+        if (!/treadmill|spin|stationary|indoor|peloton/.test(kind) &&
+            (/run|jog/.test(kind) ? /outdoor|trail/.test(kind) : /walk|hik|bik|cycl/.test(kind))) outdoor = true;
       }
-      bump(m, "active_min", Math.round(num(r.workout_duration_min) || cardioMin));
+      if (!cardio.length && /^(walking|biking|hiking)$/.test(String(r.workout_category || ""))) outdoor = true;
+      const mins = Math.round(num(r.workout_duration_min) || cardioMin);
+      bump(m, "active_min", mins);
+      if (mins >= 45) bump(m, "workout_45", 1);
+      if (outdoor) bump(m, "outdoor_workout", 1);
+      if (r.photo_url) bump(m, "progress_photo", 1);
     } else if (r.log_type === "nutrition") {
       if (!/supplement/i.test(String(r.meal_type || ""))) bump(m, "meal", 1);
       bump(m, "protein_g", num(r.protein_g));
@@ -225,7 +346,7 @@ export function scorePoints(c: ChallengeRow, days: Record<string, DayMetrics> | 
   return { points: Math.round(points * 10) / 10, breakdown };
 }
 
-export type DailyTaskState = { id: string; done: boolean; auto: boolean; value?: number };
+export type DailyTaskState = { id: string; done: boolean; auto: boolean; value?: number; target?: number };
 export type DailyResult = {
   completedDays: number;   // total days fully completed
   streak: number;          // current run (strict challenges rank by this)
@@ -242,7 +363,7 @@ export function scoreDaily(
   const end = endDate(c);
   const taskDone = (t: DailyTask, day: string) => {
     const m = days?.[day] || {};
-    const auto = !!t.metric && (m[t.metric] || 0) >= (t.min ?? 1);
+    const auto = !!t.metric && (m[t.metric] || 0) >= taskMin(t, c.start_date, day);
     return { done: auto || (!!t.manual && checks.has(`${day}|${t.id}`)), auto };
   };
   let completedDays = 0, streak = 0, restarts = 0;
@@ -265,7 +386,7 @@ export function scoreDaily(
   const todayState = tasks.map(t => {
     const s = taskDone(t, today);
     const value = t.metric ? (days?.[today]?.[t.metric] || 0) : undefined;
-    return { id: t.id, done: s.done, auto: s.auto, value };
+    return { id: t.id, done: s.done, auto: s.auto, value, target: taskMin(t, c.start_date, today) };
   });
   return { completedDays, streak, restarts, lastBreak, today: todayState };
 }

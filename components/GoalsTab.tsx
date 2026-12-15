@@ -14,6 +14,7 @@ import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { GOAL_TEMPLATES, type Goal, type GoalMetric } from "@/lib/goals";
+import SoloChallenges from "@/components/SoloChallenges";
 
 const C = {
   purple: "#1F5F3F", purpleDim: "#1B231E", purpleBorder: "#3D2A6E",
@@ -121,6 +122,9 @@ export default function GoalsTab() {
           )}
         </>
       )}
+
+      {/* Solo challenges (75 Hard etc.) — auto-checked from your logs */}
+      {user && <SoloChallenges />}
 
       {/* Create modal */}
       {showCreate && user && (

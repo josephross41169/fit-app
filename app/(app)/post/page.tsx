@@ -864,6 +864,8 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
   const [cardioDistance, setCardioDistance] = useState("");
   const [woNotes, setWoNotes] = useState("");
   const [woPhoto, setWoPhoto] = useState<string | null>(null);
+  // "Outdoors" switch — counts toward outdoor challenge tasks (75 Hard).
+  const [woOutdoor, setWoOutdoor] = useState(false);
 
   // Combined-workout toggles — when on, the form shows BOTH a cardio block
   // and an exercises block in the same workout entry. Lets users log
@@ -1992,6 +1994,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
         // onto an existing workout without picking any, keep what it had.
         if (muscleGroups.length > 0) insertWorkoutRow.muscle_groups = muscleGroups;
         if (taggedIds.length > 0) insertWorkoutRow.tagged_user_ids = taggedIds;
+        if (woOutdoor) insertWorkoutRow.is_outdoor = true;
         // Adding to an existing workout without a new photo: keep its old photo.
         if (todayLogId && !woPhotoUrl) delete insertWorkoutRow.photo_url;
         let res;
@@ -2008,6 +2011,10 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
             delete insertWorkoutRow.tagged_user_ids;
             res = await (supabase as any).from('activity_logs').update(insertWorkoutRow).eq('id', todayLogId).select('id').single();
           }
+          if (res.error && /is_outdoor/i.test(res.error.message || '')) {
+            delete insertWorkoutRow.is_outdoor;
+            res = await (supabase as any).from('activity_logs').update(insertWorkoutRow).eq('id', todayLogId).select('id').single();
+          }
         } else {
           res = await supabase.from('activity_logs').insert(insertWorkoutRow).select('id').single();
           // Graceful fallback if the migration hasn't been run yet
@@ -2017,6 +2024,10 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
           }
           if (res.error && /tagged_user_ids/i.test(res.error.message || '')) {
             delete insertWorkoutRow.tagged_user_ids;
+            res = await supabase.from('activity_logs').insert(insertWorkoutRow).select('id').single();
+          }
+          if (res.error && /is_outdoor/i.test(res.error.message || '')) {
+            delete insertWorkoutRow.is_outdoor;
             res = await supabase.from('activity_logs').insert(insertWorkoutRow).select('id').single();
           }
         }
@@ -3162,7 +3173,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
     setWoType(""); setWoNotes(""); setWoDate(""); setWoTime("");
     setWoDuration(""); setWoDurationSec(""); setWoCategory("lifting");
     setOtherTypeDuration(""); setOtherTypeDurationSec("");
-    setWoPhoto(null); setWorkoutTaggedUsers([]); setTaggedBusinesses([]);
+    setWoPhoto(null); setWoOutdoor(false); setWorkoutTaggedUsers([]); setTaggedBusinesses([]);
     setLoadedPlanLabel(null);
     setMuscleGroups([]);
     setMainMode("log"); setLogTab("workout"); setWoSection(null); setFunnel(showPicker ? "muscles" : "form");
@@ -3684,6 +3695,18 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
                   {box("calisthenics", "🤸", "Calisthenics", named(cali.length, "exercise"), cali.length > 0)}
                 </div>
                 {box("tag", "📍", "Tag location / partner", tagCount ? [...workoutTaggedUsers.map(u => (u as any).username ? "@" + (u as any).username : ((u as any).full_name || "")), ...taggedBusinesses.map(b => (b as any).full_name || (b as any).username || "")].filter(Boolean).join(", ") : "Gym, studio or workout partners", tagCount > 0, true)}
+                <button type="button" onClick={() => setWoOutdoor(v => !v)}
+                  style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 18, cursor: "pointer", textAlign: "left",
+                    border: `2px solid ${woOutdoor ? C.blue : C.greenMid}`, background: woOutdoor ? "rgba(46,125,84,0.10)" : C.white }}>
+                  <span style={{ fontSize: 24 }}>🌳</span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "block", fontWeight: 900, fontSize: 16, color: C.text }}>Outdoors</span>
+                    <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: woOutdoor ? "#4A9D6E" : C.sub }}>Did this workout outside? Counts for outdoor challenges</span>
+                  </span>
+                  <span style={{ width: 44, height: 26, borderRadius: 99, background: woOutdoor ? "#4A9D6E" : "#3A4A40", position: "relative", flexShrink: 0, transition: "background .15s" }}>
+                    <span style={{ position: "absolute", top: 3, left: woOutdoor ? 21 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left .15s" }} />
+                  </span>
+                </button>
                 {woPhoto ? (
                   <div className="funnel-wide" style={{ position: "relative", borderRadius: 18, overflow: "hidden", border: `2px solid ${C.blue}` }}>
                     <img src={woPhoto} alt="" style={{ width: "100%", height: 180, objectFit: "cover", display: "block" }} />

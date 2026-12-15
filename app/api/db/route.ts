@@ -3653,6 +3653,127 @@ async function handlePOST(req: NextRequest) {
     // same target) are treated as success (idempotent) so clicking report
     // twice doesn't error. The actual content stays visible until a human
     // reviews — reports just flag for moderation queue.
+    // ── Solo challenges (Goals tab): solo_challenges / solo_challenge_checkins ──
+    // 75 Hard & friends, done on your own. Same daily-checklist engine as group
+    // challenges: tasks tick themselves from activity_logs; manual ones by tap.
+    // Strict challenges (75 Hard…) restart at day 1 after a missed day.
+    if (typeof action === 'string' && action.startsWith('solo_')) {
+      const cid = await callerId(req);
+      if (!cid) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+      const p = payload || {};
+      const tz = Number.isFinite(Number(p.tz)) ? Math.max(-840, Math.min(840, Number(p.tz))) : 0;
+      const today = GCH.todayStr(tz);
+      const asRow = (c: any): GCH.ChallengeRow => ({ ...c, group_id: '', kind: 'daily', target: null, description: null, created_by: c.user_id });
+
+      if (action === 'solo_list') {
+        const { data: rows, error } = await admin.from('solo_challenges').select('*').eq('user_id', cid)
+          .order('created_at', { ascending: false }).limit(30);
+        if (error) return NextResponse.json({ error: error.message, setup_needed: true }, { status: 500 });
+        const list = (rows || []) as any[];
+        if (!list.length) return NextResponse.json({ challenges: [], today });
+        const ids = list.map(c => c.id);
+        const { data: chk } = await admin.from('solo_challenge_checkins').select('challenge_id, day, task').in('challenge_id', ids);
+        const started = list.filter(c => c.start_date <= today);
+        let days: Record<string, GCH.DayMetrics> = {};
+        if (started.length) {
+          const from = started.reduce((a, c) => (c.start_date < a ? c.start_date : a), started[0].start_date);
+          const fromIso = new Date(GCH.addDays(from, -1) + 'T00:00:00Z').toISOString();
+          const toIso = new Date(GCH.addDays(today, 2) + 'T00:00:00Z').toISOString();
+          const fetchLogs = async (cols: string) => {
+            const logs: any[] = [];
+            for (let off = 0; off < 10000; off += 1000) {
+              const { data: page, error: e } = await admin.from('activity_logs').select(cols)
+                .eq('user_id', cid).gte('logged_at', fromIso).lt('logged_at', toIso)
+                .order('logged_at', { ascending: true }).range(off, off + 999);
+              if (e) return { logs, error: e };
+              if (!page?.length) break;
+              logs.push(...page);
+              if (page.length < 1000) break;
+            }
+            return { logs, error: null as any };
+          };
+          let r = await fetchLogs(GCH.SOLO_LOG_COLUMNS);
+          // is_outdoor column not added yet → read without it
+          if (r.error) r = await fetchLogs(GCH.LOG_COLUMNS + ', photo_url');
+          if (r.error) r = await fetchLogs(GCH.LOG_COLUMNS);
+          days = GCH.metricsByUserDay(r.logs, tz)[cid] || {};
+        }
+        const out: any[] = [];
+        for (const c0 of list) {
+          let c = c0;
+          const checks = new Set<string>((chk || []).filter((k: any) => k.challenge_id === c.id).map((k: any) => `${k.day}|${k.task}`));
+          let status = GCH.statusOf(c, today);
+          let r = status === 'upcoming' ? null : GCH.scoreDaily(asRow(c), days, checks, today);
+          let restarted = false;
+          // Strict + missed a day → start over the day after the miss.
+          if (c.strict && r?.lastBreak && status === 'live') {
+            const newStart = GCH.addDays(r.lastBreak, 1);
+            const restarts = (Number(c.restarts) || 0) + 1;
+            await admin.from('solo_challenges').update({ start_date: newStart, restarts }).eq('id', c.id);
+            c = { ...c, start_date: newStart, restarts };
+            restarted = true;
+            status = GCH.statusOf(c, today);
+            r = GCH.scoreDaily(asRow(c), days, checks, today);
+          }
+          const dayNum = Math.min(c.days, GCH.daysBetween(c.start_date, today) + 1);
+          const tasks = (c.tasks || []).map((t: any) => {
+            const st = r?.today.find(x => x.id === t.id);
+            return { ...t, done: !!st?.done, auto: !!st?.auto, value: st?.value ?? 0, target: st?.target ?? GCH.taskMin(t, c.start_date, today) };
+          });
+          out.push({
+            id: c.id, preset: c.preset, name: c.name, emoji: c.emoji, days: c.days, strict: c.strict,
+            start_date: c.start_date, endDate: GCH.endDate(c), status, dayNum,
+            completedDays: r?.completedDays || 0, streak: r?.streak || 0, restarts: Number(c.restarts) || 0,
+            restarted, tasks, finished: status === 'ended' && (r?.completedDays || 0) >= c.days,
+          });
+        }
+        return NextResponse.json({ challenges: out, today });
+      }
+
+      if (action === 'solo_start') {
+        const pre = GCH.SOLO_PRESET_BY_ID[p.preset];
+        if (!pre) return NextResponse.json({ error: 'Unknown challenge' }, { status: 400 });
+        const start = p.startDate === 'tomorrow' ? GCH.addDays(today, 1) : today;
+        const { data: mine } = await admin.from('solo_challenges').select('id, start_date, days').eq('user_id', cid).eq('preset', pre.id);
+        if ((mine || []).some((c: any) => GCH.endDate(c) >= today)) return NextResponse.json({ error: `You're already doing ${pre.name}.` }, { status: 400 });
+        const { data, error } = await admin.from('solo_challenges').insert({
+          user_id: cid, preset: pre.id, name: pre.name, emoji: pre.emoji, tasks: pre.tasks,
+          start_date: start, days: pre.days, strict: pre.strict, restarts: 0,
+        }).select().single();
+        if (error) return NextResponse.json({ error: error.message, setup_needed: true }, { status: 500 });
+        return NextResponse.json({ challenge: data });
+      }
+
+      const { data: c } = p.challengeId
+        ? await admin.from('solo_challenges').select('*').eq('id', p.challengeId).eq('user_id', cid).maybeSingle()
+        : { data: null } as any;
+      if (!c) return NextResponse.json({ error: 'Challenge not found' }, { status: 404 });
+
+      if (action === 'solo_checkin') {
+        const { task } = p;
+        const t = (c.tasks || []).find((x: any) => x.id === task);
+        if (!t?.manual) return NextResponse.json({ error: 'That one checks itself off when you log it.' }, { status: 400 });
+        const d = p.day && /^\d{4}-\d{2}-\d{2}$/.test(p.day) ? p.day : today;
+        if (d > today || d < GCH.addDays(today, -1) || d < c.start_date || d > GCH.endDate(c)) return NextResponse.json({ error: 'You can only check off today.' }, { status: 400 });
+        const { data: existing } = await admin.from('solo_challenge_checkins').select('task').eq('challenge_id', c.id).eq('day', d).eq('task', task).maybeSingle();
+        if (existing) {
+          await admin.from('solo_challenge_checkins').delete().eq('challenge_id', c.id).eq('day', d).eq('task', task);
+          return NextResponse.json({ ok: true, checked: false });
+        }
+        const { error } = await admin.from('solo_challenge_checkins').insert({ challenge_id: c.id, day: d, task });
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ ok: true, checked: true });
+      }
+
+      if (action === 'solo_quit') {
+        const { error } = await admin.from('solo_challenges').delete().eq('id', c.id).eq('user_id', cid);
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ ok: true });
+      }
+
+      return NextResponse.json({ error: 'Unknown challenge action' }, { status: 400 });
+    }
+
     // ── Group challenges (v2): gchallenges / gchallenge_members / gchallenge_checkins ──
     // Owner + moderators create; anyone in the group joins before it starts;
     // staff can add people any time. Scores are computed here from activity_logs.
