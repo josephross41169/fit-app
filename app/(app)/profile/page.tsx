@@ -27,6 +27,7 @@ import WeightTracker from "@/components/WeightTracker";
 const WorkoutProgressGraphs = lazy(() => import("@/components/WorkoutProgressGraphs"));
 import { TierFrame, TierBadgeChip, TierTitle } from "@/components/TierFrame";
 import { CreateGoalModal } from "@/components/GoalsTab";
+import SoloChallenges from "@/components/SoloChallenges";
 import GetStartedChecklist from "@/components/GetStartedChecklist";
 import { syncGroupChallengeProgressFor, syncMemberChallengeProgressFor } from "@/lib/groupGoalSync";
 import { computeTier, getTierInfo } from "@/lib/tiers";
@@ -5501,6 +5502,13 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                   </div>
                 );
               })()}
+
+              {/* Solo challenges (75 Hard etc.) — auto-checked from your logs */}
+              {isOwn && (
+                <div style={{marginTop:18,paddingTop:16,borderTop:"1px solid #2A3A2A"}}>
+                  <SoloChallenges />
+                </div>
+              )}
             </div>
             </InTile>
 
