@@ -142,7 +142,7 @@ export type SoloPreset = {
 };
 export const SOLO_PRESETS: SoloPreset[] = [
   {
-    id: "75_hard", name: "75 Hard", emoji: "🔥", days: 75, strict: true, photo: "/rivals/streak.webp",
+    id: "75_hard", name: "75 Hard", emoji: "🔥", days: 75, strict: true, photo: "/rivals/ch-75hard.webp",
     blurb: "2 workouts (one outside), a gallon of water, diet, reading, photo — 75 days, miss one and restart",
     tasks: [
       { id: "workouts", label: "Two 45-min workouts", emoji: "💪", metric: "workout_45", min: 2 },
@@ -155,7 +155,7 @@ export const SOLO_PRESETS: SoloPreset[] = [
     ],
   },
   {
-    id: "75_medium", name: "75 Medium", emoji: "⚡", days: 75, strict: true, photo: "/rivals/lifting.webp",
+    id: "75_medium", name: "75 Medium", emoji: "⚡", days: 75, strict: true, photo: "/rivals/ch-75medium.webp",
     blurb: "One 45-min workout (1 rest day a week), 3L water, diet, reading, mindfulness",
     tasks: [
       { id: "workout", label: "45-min workout (1 rest day a week)", emoji: "💪", metric: "workout_45", min: 1, restPerWeek: 1 },
@@ -166,7 +166,7 @@ export const SOLO_PRESETS: SoloPreset[] = [
     ],
   },
   {
-    id: "75_soft", name: "75 Soft", emoji: "🌤️", days: 75, strict: true, photo: "/rivals/running.webp",
+    id: "75_soft", name: "75 Soft", emoji: "🌤️", days: 75, strict: true, photo: "/rivals/ch-75soft.webp",
     blurb: "Work out daily (1 rest day a week), eat well, 3L water, read 10 pages",
     tasks: [
       { id: "workout", label: "Work out (1 rest day a week)", emoji: "💪", metric: "workout", min: 1, restPerWeek: 1 },
@@ -176,52 +176,39 @@ export const SOLO_PRESETS: SoloPreset[] = [
     ],
   },
   {
-    id: "30_day_streak", name: "30-Day Workout Streak", emoji: "📅", days: 30, strict: true, photo: "/rivals/combat.webp",
+    id: "30_day_streak", name: "30-Day Workout Streak", emoji: "📅", days: 30, strict: true, photo: "/rivals/ch-workoutstreak.webp",
     blurb: "Log a workout every day for 30 days",
     tasks: [{ id: "workout", label: "Log a workout", emoji: "💪", metric: "workout", min: 1 }],
   },
   {
-    id: "10k_steps", name: "10K Steps a Day", emoji: "👟", days: 30, strict: false, photo: "/rivals/walking.webp",
+    id: "10k_steps", name: "10K Steps a Day", emoji: "👟", days: 30, strict: false, photo: "/rivals/ch-10ksteps.webp",
     blurb: "10,000 steps every day for 30 days",
     tasks: [{ id: "steps", label: "Walk 10,000 steps", emoji: "👟", metric: "steps", min: 10000 }],
   },
   {
-    id: "run_streak", name: "Run Streak", emoji: "🏃", days: 30, strict: true, photo: "/rivals/running.webp",
+    id: "run_streak", name: "Run Streak", emoji: "🏃", days: 30, strict: true, photo: "/rivals/ch-runstreak.webp",
     blurb: "Run at least 1 mile every day for 30 days",
     tasks: [{ id: "run", label: "Run 1 mile", emoji: "🏃", metric: "run_mi", min: 1 }],
   },
   {
-    id: "pushups_30", name: "30-Day Push-ups", emoji: "💥", days: 30, strict: false, photo: "/rivals/combat.webp",
+    id: "pushups_30", name: "30-Day Push-ups", emoji: "💥", days: 30, strict: false, photo: "/rivals/ch-pushups.webp",
     blurb: "Start at 10 push-ups, add 2 more each day (68 on day 30)",
     tasks: [{ id: "pushups", label: "Push-ups", emoji: "💥", metric: "pushups", ramp: { start: 10, step: 2 }, manual: true }],
   },
   {
-    id: "squats_30", name: "30-Day Squats", emoji: "🦵", days: 30, strict: false, photo: "/rivals/lifting.webp",
+    id: "squats_30", name: "30-Day Squats", emoji: "🦵", days: 30, strict: false, photo: "/rivals/ch-squats.webp",
     blurb: "Start at 20 squats, add 3 more each day (107 on day 30)",
     tasks: [{ id: "squats", label: "Bodyweight squats", emoji: "🦵", metric: "squats", ramp: { start: 20, step: 3 }, manual: true }],
   },
   {
-    id: "21_cold_plunge", name: "21-Day Cold Plunge", emoji: "🧊", days: 21, strict: true, photo: "/rivals/wellness.webp",
+    id: "21_cold_plunge", name: "21-Day Cold Plunge", emoji: "🧊", days: 21, strict: true, photo: "/rivals/ch-coldplunge.webp",
     blurb: "Cold plunge or ice bath every day for 21 days",
     tasks: [{ id: "plunge", label: "Cold plunge", emoji: "🧊", metric: "cold_plunge", min: 1, manual: true }],
   },
   {
-    id: "gallon_30", name: "Gallon a Day", emoji: "💧", days: 30, strict: false, photo: "/rivals/swimming.webp",
+    id: "gallon_30", name: "Gallon a Day", emoji: "💧", days: 30, strict: false, photo: "/rivals/ch-gallon.webp",
     blurb: "Drink a gallon (128 oz) of water every day for 30 days",
     tasks: [{ id: "water", label: "Drink a gallon of water", emoji: "💧", metric: "water_oz", min: 128, manual: true }],
-  },
-  {
-    id: "dry_30", name: "Dry Month", emoji: "🚫", days: 30, strict: true,
-    blurb: "No alcohol for 30 days",
-    tasks: [{ id: "alcohol", label: "No alcohol today", emoji: "🚫", manual: true }],
-  },
-  {
-    id: "clean_eating_30", name: "Clean Eating 30", emoji: "🥗", days: 30, strict: false, photo: "/rivals/protein.webp",
-    blurb: "Log 3+ meals and skip junk food for 30 days",
-    tasks: [
-      { id: "meals", label: "Log 3+ meals", emoji: "🥗", metric: "meal", min: 3 },
-      { id: "junk", label: "No junk food or sweets", emoji: "🍩", manual: true },
-    ],
   },
 ];
 export const SOLO_PRESET_BY_ID: Record<string, SoloPreset> = Object.fromEntries(SOLO_PRESETS.map(p => [p.id, p]));
