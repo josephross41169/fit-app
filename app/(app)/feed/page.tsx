@@ -1,6 +1,7 @@
 "use client";
 import { fmtTimedSec } from "@/lib/timedFormat";
-import { useState, useRef, useEffect, useMemo, useCallback, memo } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback, memo, Fragment } from "react";
+import { useFeedEvents, placeEvents, FeedEventCard } from "@/components/FeedEvents";
 import PostCaption from "@/components/PostCaption";
 import LiveleeLogo from "@/components/LiveleeLogo";
 import Link from "next/link";
@@ -3050,6 +3051,11 @@ export default function FeedPage() {
   // didn't despite querying the same table. If a "Photos only" tab is
   // wanted later, add it as a separate filtered view, not a global drop.
 
+  // "X started a challenge / set a goal" cards — people you follow only.
+  const feedEvents = useFeedEvents(!!user, feedTab);
+  const forYouPlaced = placeEvents(dbPosts.map((p: any) => +new Date(p.created_at)), feedEvents);
+  const followingPlaced = placeEvents(followingPosts.map((p: any) => +new Date(p.created_at)), feedEvents);
+
   const activityPosts = displayPosts.filter(p => p.workout || p.nutrition || p.wellness);
 
   // Group activity logs by user + calendar day so multiple nutrition logs become one card
@@ -3174,12 +3180,14 @@ export default function FeedPage() {
   // On mobile: interleave posts + activity blocks so both are visible
   // On desktop: keep two-column layout
   const mobileActivityItems = sidebarActivityPosts.length > 0 ? sidebarActivityPosts : activityPosts;
-  const mobileItems: Array<{ type: "post"; data: Post } | { type: "activity"; data: Post } | { type: "suggested"; data: SuggestedUser }> = [];
+  const mobileItems: Array<{ type: "post"; data: Post } | { type: "activity"; data: Post } | { type: "suggested"; data: SuggestedUser } | { type: "event"; data: any }> = [];
   const maxLen = Math.max(displayPosts.length, mobileActivityItems.length);
   for (let i = 0; i < maxLen; i++) {
+    (forYouPlaced.before[i] || []).forEach(ev => mobileItems.push({ type: "event", data: ev }));
     if (displayPosts[i]) mobileItems.push({ type: "post", data: displayPosts[i] as Post });
     if (mobileActivityItems[i]) mobileItems.push({ type: "activity", data: mobileActivityItems[i] as Post });
   }
+  forYouPlaced.tail.forEach(ev => mobileItems.push({ type: "event", data: ev }));
   suggestedUsers.slice(0, 3).forEach(u => mobileItems.push({ type: "suggested", data: u }));
 
   return (
@@ -3451,14 +3459,14 @@ export default function FeedPage() {
                 <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
                 <p style={{ fontWeight:600 }}>Loading following feed…</p>
               </div>
-            ) : followingPosts.length === 0 ? (
+            ) : followingPosts.length === 0 && feedEvents.length === 0 ? (
               <div style={{ textAlign:"center",padding:"64px 20px",color:"#9CA3AF" }}>
                 <div style={{ fontSize:56,marginBottom:12 }}>👥</div>
                 <p style={{ fontWeight:800,fontSize:16,color:"#374151",marginBottom:6 }}>Nothing here yet</p>
                 <p style={{ fontSize:14 }}>Follow some people to see their posts here!</p>
               </div>
             ) : (
-              followingPosts.map((p: any) => {
+              [...followingPosts.map((p: any, fi: number) => {
                 const mockPost = {
                   id: p.id,
                   user: p.users?.full_name || p.users?.username || "User",
@@ -3498,8 +3506,11 @@ export default function FeedPage() {
                   _ownerId: p.user_id,
                   user_id: p.user_id,
                 };
-                return <PostCard key={p.id} post={mockPost} onUpdate={() => {}} currentUser={user} onDelete={() => deletePost(p.id)} onCommentsRefresh={refreshPostComments} />;
-              })
+                return (<Fragment key={p.id}>
+                  {(followingPlaced.before[fi] || []).map(ev => <FeedEventCard key={`ev-${ev.id}`} ev={ev} />)}
+                  <PostCard post={mockPost} onUpdate={() => {}} currentUser={user} onDelete={() => deletePost(p.id)} onCommentsRefresh={refreshPostComments} />
+                </Fragment>);
+              }), ...followingPlaced.tail.map(ev => <FeedEventCard key={`ev-${ev.id}`} ev={ev} />)]
             )
           ) : (
             <>
@@ -3540,9 +3551,10 @@ export default function FeedPage() {
                       NOT appear here. This matches Instagram-style behavior
                       where the main column is photo posts. Mobile interleaves
                       because there's no sidebar on small screens. */}
-                  {displayPosts.map((post: any) => (
+                  {displayPosts.map((post: any, i: number) => (
+                    <Fragment key={`post-${post.id}`}>
+                    {(forYouPlaced.before[i] || []).map(ev => <FeedEventCard key={`ev-${ev.id}`} ev={ev} />)}
                     <PostCard
-                      key={`post-${post.id}`}
                       post={post}
                       onUpdate={updatePost}
                       currentUser={user}
@@ -3550,7 +3562,9 @@ export default function FeedPage() {
                       onReport={() => setReportTarget({ type: "post", id: post.id as string })}
                       onCommentsRefresh={refreshPostComments}
                     />
+                    </Fragment>
                   ))}
+                  {forYouPlaced.tail.map(ev => <FeedEventCard key={`ev-${ev.id}`} ev={ev} />)}
                   {/* Load More posts */}
                   {dbPostsHasMore && dbPosts.length > 0 && (
                     <div style={{ textAlign:"center", marginBottom:24 }}>
@@ -3722,14 +3736,14 @@ export default function FeedPage() {
               <div style={{ width:32,height:32,borderRadius:"50%",border:"4px solid #1B231E",borderTopColor:"#1F5F3F",animation:"spin 0.8s linear infinite",margin:"0 auto 12px" }}/>
               <p style={{ fontWeight:600 }}>Loading following feed…</p>
             </div>
-          ) : followingPosts.length === 0 ? (
+          ) : followingPosts.length === 0 && feedEvents.length === 0 ? (
             <div style={{ textAlign:"center",padding:"64px 20px",color:"#9CA3AF" }}>
               <div style={{ fontSize:56,marginBottom:12 }}>👥</div>
               <p style={{ fontWeight:800,fontSize:16,color:"#374151",marginBottom:6 }}>Nothing here yet</p>
               <p style={{ fontSize:14 }}>Follow some people to see their posts here!</p>
             </div>
           ) : (
-            followingPosts.map((p: any) => {
+            [...followingPosts.map((p: any, fi: number) => {
               const mockPost = {
                 id: p.id,
                 user: p.users?.full_name || p.users?.username || "User",
@@ -3766,8 +3780,11 @@ export default function FeedPage() {
                 _ownerId: p.user_id,
                 user_id: p.user_id,
               };
-              return <PostCard key={p.id} post={mockPost} onUpdate={() => {}} currentUser={user} onDelete={() => deletePost(p.id)} onCommentsRefresh={refreshPostComments} />;
-            })
+              return (<Fragment key={p.id}>
+                  {(followingPlaced.before[fi] || []).map(ev => <FeedEventCard key={`ev-${ev.id}`} ev={ev} />)}
+                  <PostCard post={mockPost} onUpdate={() => {}} currentUser={user} onDelete={() => deletePost(p.id)} onCommentsRefresh={refreshPostComments} />
+                </Fragment>);
+            }), ...followingPlaced.tail.map(ev => <FeedEventCard key={`ev-${ev.id}`} ev={ev} />)]
           )
         ) : (
         <>
@@ -3793,6 +3810,7 @@ export default function FeedPage() {
           </div>
         )}
         {mobileItems.map((item, idx) => {
+          if (item.type === "event") return <FeedEventCard key={`ev-${item.data.id}`} ev={item.data} />;
           if (item.type === "post") {
             return <PostCard key={`post-${item.data.id}`} post={item.data} onUpdate={updatePost} currentUser={user} onDelete={() => deletePost(item.data.id)} onReport={() => setReportTarget({ type: "post", id: item.data.id as string })} onCommentsRefresh={refreshPostComments} />;
           }

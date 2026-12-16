@@ -15,6 +15,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { GOAL_TEMPLATES, type Goal, type GoalMetric } from "@/lib/goals";
 import SoloChallenges from "@/components/SoloChallenges";
+import { announceGoal } from "@/components/FeedEvents";
 
 const C = {
   purple: "#1F5F3F", purpleDim: "#1B231E", purpleBorder: "#3D2A6E",
@@ -357,6 +358,7 @@ export function CreateGoalModal({
         });
       } catch {}
     }
+    if ((data as any)?.id) announceGoal((data as any).id); // timeline card for followers
     setSubmitting(false);
     onCreated();
   }

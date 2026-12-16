@@ -3653,6 +3653,35 @@ async function handlePOST(req: NextRequest) {
     // same target) are treated as success (idempotent) so clicking report
     // twice doesn't error. The actual content stays visible until a human
     // reviews — reports just flag for moderation queue.
+    // ── Feed events: "X started a challenge / set a goal" ──
+    // Shown on the For You + Following timelines, only to people who follow
+    // the user (plus the user themselves).
+    if (action === 'get_feed_events') {
+      const cid = await callerId(req);
+      if (!cid) return NextResponse.json({ events: [] });
+      const { data: fl } = await admin.from('follows').select('following_id').eq('follower_id', cid);
+      const ids = Array.from(new Set([cid, ...((fl || []).map((f: any) => f.following_id))]));
+      const since = new Date(Date.now() - 14 * 86400000).toISOString();
+      const { data, error } = await admin.from('feed_events')
+        .select('id, user_id, kind, title, emoji, detail, photo, created_at, users:user_id(id, username, full_name, avatar_url)')
+        .in('user_id', ids.slice(0, 1000)).gte('created_at', since)
+        .order('created_at', { ascending: false }).limit(30);
+      if (error) return NextResponse.json({ events: [] });
+      return NextResponse.json({ events: data || [] });
+    }
+    if (action === 'feed_event_goal') {
+      const cid = await callerId(req);
+      if (!cid) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+      const { data: g } = await admin.from('goals').select('id, user_id, title, emoji, target, unit, window_end, is_public')
+        .eq('id', payload?.goalId).eq('user_id', cid).maybeSingle();
+      if (!g || g.is_public === false) return NextResponse.json({ ok: false });
+      const unit = g.unit === 'miles' ? 'mi' : (g.unit || '');
+      const by = g.window_end ? ` by ${new Date(g.window_end).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '';
+      const detail = g.target ? `Goal: ${Number(g.target).toLocaleString()}${unit ? ' ' + unit : ''}${by}` : null;
+      await admin.from('feed_events').insert({ user_id: cid, kind: 'goal', ref_id: g.id, title: g.title, emoji: g.emoji || '🎯', detail });
+      return NextResponse.json({ ok: true });
+    }
+
     // ── Solo challenges (Goals tab): solo_challenges / solo_challenge_checkins ──
     // 75 Hard & friends, done on your own. Same daily-checklist engine as group
     // challenges: tasks tick themselves from activity_logs; manual ones by tap.
@@ -3741,6 +3770,14 @@ async function handlePOST(req: NextRequest) {
           start_date: start, days: pre.days, strict: pre.strict, restarts: 0,
         }).select().single();
         if (error) return NextResponse.json({ error: error.message, setup_needed: true }, { status: 500 });
+        // Let followers know (timeline card). Ignore errors if the table is missing.
+        try {
+          await admin.from('feed_events').insert({
+            user_id: cid, kind: 'challenge', ref_id: data.id, title: pre.name, emoji: pre.emoji,
+            detail: start === today ? `${pre.days}-day challenge · Day 1 today` : `${pre.days}-day challenge · starts tomorrow`,
+            photo: pre.photo || null,
+          });
+        } catch {}
         return NextResponse.json({ challenge: data });
       }
 
