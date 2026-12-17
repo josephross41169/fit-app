@@ -26,7 +26,7 @@ export const CC_LENGTHS = [7, 14, 21, 30];
 export type CMetric =
   | "run_mi" | "walk_mi" | "hike_mi" | "trail_mi" | "bike_mi" | "swim_min" | "cardio_min" | "steps"
   | "lift_min" | "pushups" | "squats"
-  | "stretch_min" | "meditation_min" | "water_oz" | "sauna_min" | "plunge_min";
+  | "stretch_min" | "meditation_min" | "water_oz" | "sauna_min" | "plunge_min" | "read_pages";
 export type CMetrics = Partial<Record<CMetric, number>>;
 
 /** combined: both partners' amounts add up · each: both must hit it · together: one log counts for both */
@@ -35,6 +35,7 @@ export type Cat = "cardio" | "lifting" | "wellness";
 type Def = {
   id: string; cat: Cat; emoji: string; needs?: AccessId; without?: AccessId; mode: Mode;
   metric: CMetric; unit: string; t: [number, number, number]; label: (n: string) => string;
+  manual?: boolean; // can't be seen in logs — each partner taps when done
 };
 
 const DEFS: Def[] = [
@@ -60,12 +61,12 @@ const DEFS: Def[] = [
   // Wellness
   { id: "stretch", cat: "wellness", emoji: "🧘", mode: "together", metric: "stretch_min", unit: "min", t: [10, 15, 25], label: n => `Stretch ${n} min together` },
   { id: "meditate", cat: "wellness", emoji: "🌿", mode: "together", metric: "meditation_min", unit: "min", t: [5, 10, 15], label: n => `Meditate ${n} min together` },
-  { id: "water", cat: "wellness", emoji: "💧", mode: "each", metric: "water_oz", unit: "oz", t: [64, 80, 100], label: n => `Drink ${n} oz of water each` },
+  { id: "read", cat: "wellness", emoji: "📖", mode: "each", metric: "read_pages", unit: "pages", t: [10, 20, 30], label: n => `Read ${n} pages each`, manual: true },
   { id: "sauna", cat: "wellness", emoji: "🔥", needs: "sauna", mode: "together", metric: "sauna_min", unit: "min", t: [10, 15, 20], label: n => `${n} min sauna together` },
   { id: "plunge", cat: "wellness", emoji: "🧊", needs: "cold_plunge", mode: "each", metric: "plunge_min", unit: "min", t: [2, 3, 5], label: n => `${n} min cold plunge each` },
 ];
 
-export type CTask = { id: string; cat: Cat; emoji: string; mode: Mode; metric: CMetric; unit: string; target: number; label: string };
+export type CTask = { id: string; cat: Cat; emoji: string; mode: Mode; metric: CMetric; unit: string; target: number; label: string; manual?: boolean };
 
 const fmtN = (n: number) => n >= 1000 ? n.toLocaleString("en-US") : String(n);
 const IDX: Record<Intensity, 0 | 1 | 2> = { chill: 0, moderate: 1, intense: 2 };
@@ -91,7 +92,7 @@ export function planDays(c: { id: string; access: string[]; intensity: Intensity
       const d = options[Math.floor(r() * options.length)];
       last[cat] = d.id;
       const target = d.t[lvl];
-      tasks.push({ id: d.id, cat, emoji: d.emoji, mode: d.mode, metric: d.metric, unit: d.unit, target, label: d.label(fmtN(target)) });
+      tasks.push({ id: d.id, cat, emoji: d.emoji, mode: d.mode, metric: d.metric, unit: d.unit, target, label: d.label(fmtN(target)), ...(d.manual ? { manual: true } : {}) });
     }
     out.push(tasks);
   }
@@ -159,11 +160,15 @@ export type TaskResult = CTask & {
   contrib: { userId: string; value: number; done: boolean }[];
 };
 
+/** Key for a tap-to-check task (stored in couple_challenges.checkins). */
+export const checkKey = (day: number, taskId: string, userId: string) => `${day}:${taskId}:${userId}`;
+
 /** Score one day's tasks for the two partners (ids in order [a, b]). */
-export function scoreDay(tasks: CTask[], ids: [string, string], mA: CMetrics, mB: CMetrics): TaskResult[] {
+export function scoreDay(tasks: CTask[], ids: [string, string], mA: CMetrics, mB: CMetrics, day = 0, checks: Record<string, any> = {}): TaskResult[] {
   return tasks.map(t => {
-    const a = Math.round((mA[t.metric] || 0) * 10) / 10;
-    const b = Math.round((mB[t.metric] || 0) * 10) / 10;
+    const manualVal = (uid: string) => (checks[checkKey(day, t.id, uid)] ? t.target : 0);
+    const a = t.manual ? manualVal(ids[0]) : Math.round((mA[t.metric] || 0) * 10) / 10;
+    const b = t.manual ? manualVal(ids[1]) : Math.round((mB[t.metric] || 0) * 10) / 10;
     let value: number, done: boolean, progress: number;
     if (t.mode === "combined") { value = Math.round((a + b) * 10) / 10; done = value >= t.target; progress = value / t.target; }
     else if (t.mode === "each") { value = (a >= t.target ? 1 : 0) + (b >= t.target ? 1 : 0); done = value === 2; progress = (Math.min(1, a / t.target) + Math.min(1, b / t.target)) / 2; }

@@ -86,7 +86,8 @@ function Sheet({ title, onClose, children, footer, bg = G.bg }: { title?: string
 }
 
 // ── Task row (same pattern as group challenges): progress bar + tap for who did what ──
-function TaskRow({ t, users, open, onToggle, past }: { t: any; users: Record<string, U>; open: boolean; onToggle: () => void; past?: boolean }) {
+function TaskRow({ t, users, open, onToggle, past, me, onCheck }: { t: any; users: Record<string, U>; open: boolean; onToggle: () => void; past?: boolean; me?: string; onCheck?: () => void }) {
+  const mine = t.manual && me ? t.contrib.find((c: any) => c.userId === me) : null;
   const valueText = t.mode === "each" ? `${t.value} / 2` : `${fmtNum(t.value, t.unit)} / ${fmtNum(t.target, t.unit)}`;
   const color = t.done ? G.light : past ? G.gold : G.text;
   return (
@@ -109,13 +110,19 @@ function TaskRow({ t, users, open, onToggle, past }: { t: any; users: Record<str
               <b style={{ width: 14, color: i === 0 && c.value ? G.gold : G.soft }}>{i + 1}</b>
               <Avatar u={users[c.userId]} size={24} />
               <span style={{ flex: 1 }}>{first(users[c.userId])}</span>
-              <b>{fmtNum(c.value, t.unit)}{t.mode === "each" && c.done ? " ✓" : ""}</b>
+              <b>{t.manual ? (c.done ? "Done ✓" : "Not yet") : <>{fmtNum(c.value, t.unit)}{t.mode === "each" && c.done ? " ✓" : ""}</>}</b>
             </div>
           ))}
           <div style={{ fontSize: 11, color: G.sub, paddingBottom: 4 }}>
-            {t.mode === "combined" ? "Your amounts add up." : t.mode === "each" ? "Each of you needs to hit it." : "One log counts for both of you."}
+            {t.manual ? "Each of you taps when you've done it." : t.mode === "combined" ? "Your amounts add up." : t.mode === "each" ? "Each of you needs to hit it." : "One log counts for both of you."}
           </div>
         </div>
+      )}
+      {mine && onCheck && (
+        <button onClick={onCheck} style={{ display: "block", width: "100%", margin: "0 0 8px", padding: "9px 0", borderRadius: 10, cursor: "pointer", fontWeight: 800, fontSize: 13,
+          border: `1.5px solid ${G.accent}`, background: mine.done ? G.green : "transparent", color: mine.done ? "#fff" : G.light }}>
+          {mine.done ? "✓ You did your part · tap to undo" : "Tap when you've done yours"}
+        </button>
       )}
     </div>
   );
@@ -407,7 +414,8 @@ function Daily({ cur, me, users, reload, onViewer, onRecap, onQuit }: { cur: any
       {today && (
         <div style={{ ...sec, borderColor: "rgba(74,157,110,.55)" }}>
           <div style={secH}>Today<span style={{ marginLeft: "auto", color: G.light, letterSpacing: 0, textTransform: "none", fontSize: 12 }}>{today.done} of {today.tasks.length} done</span></div>
-          {today.tasks.map((t: any) => <TaskRow key={t.id} t={t} users={users} open={open === t.id} onToggle={() => setOpen(o => o === t.id ? null : t.id)} />)}
+          {today.tasks.map((t: any) => <TaskRow key={t.id} t={t} users={users} me={me} open={open === t.id} onToggle={() => setOpen(o => o === t.id ? null : t.id)}
+            onCheck={async () => { const r = await api("cc_check", { id: cur.id, task: t.id }); if (r.error) alert(r.error); reload(); }} />)}
           <div style={{ fontSize: 11.5, color: G.sub, marginTop: 2 }}>Counted automatically from what you log. Tap a task to see who did what.</div>
         </div>
       )}

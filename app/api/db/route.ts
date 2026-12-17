@@ -3728,7 +3728,7 @@ async function handlePOST(req: NextRequest) {
             cur.today = phase === 'live' ? upTo : null;
             cur.days_list = plan.map((tasks, i) => {
               const date = GCH.addDays(current.start_date, i);
-              const results = CC.scoreDay(tasks, ids, met[ids[0]]?.[date] || {}, met[ids[1]]?.[date] || {});
+              const results = CC.scoreDay(tasks, ids, met[ids[0]]?.[date] || {}, met[ids[1]]?.[date] || {}, i + 1, current.checkins || {});
               return { n: i + 1, date, tasks: results, done: results.filter(r => r.done).length };
             });
           }
@@ -3796,6 +3796,20 @@ async function handlePOST(req: NextRequest) {
           await notify(other, `${nm} ended your couples challenge`, `${nm} ended your couples challenge`, c.id);
         }
         return NextResponse.json({ ok: true });
+      }
+
+      if (action === 'cc_check') {
+        // Tap-to-check tasks (e.g. reading) — today only, your own part.
+        if (c.status !== 'active' || phaseOf(c) !== 'live') return NextResponse.json({ error: 'The challenge isn\'t running.' }, { status: 400 });
+        const dayNum = CC.ccDayNum(c, GCH.todayStr(c.tz || 0));
+        const task = CC.planDays(c, dayNum)[dayNum - 1]?.find(t => t.id === p.task);
+        if (!task?.manual) return NextResponse.json({ error: 'That one checks itself off when you log it.' }, { status: 400 });
+        const checks = { ...(c.checkins || {}) };
+        const k = CC.checkKey(dayNum, task.id, cid);
+        if (checks[k]) delete checks[k]; else checks[k] = true;
+        const { error } = await admin.from('couple_challenges').update({ checkins: checks }).eq('id', c.id);
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ ok: true, checked: !!checks[k] });
       }
 
       if (action === 'cc_photo_add') {
