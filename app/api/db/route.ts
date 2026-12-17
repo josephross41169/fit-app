@@ -9,6 +9,7 @@ import { sendPushToUser } from '@/lib/pushServer';
 import { XP_FOR_NEXT, type Level } from '@/lib/tiers';
 import * as GCH from '@/lib/groupChallenges';
 import * as CC from '@/lib/coupleChallenges';
+import * as GBD from '@/lib/groupBadgeDefs';
 
 // Mark as dynamic to avoid static collection at build time
 export const dynamic = 'force-dynamic';
@@ -997,6 +998,8 @@ async function handlePOST(req: NextRequest) {
             .in('username', Array.from(mentioned));
           const { data: commenter2 } = await admin.from('users').select('full_name,username').eq('id', commenterId).single();
           const senderName = commenter2?.full_name || commenter2?.username || 'Someone';
+          const { data: ownerRow } = await admin.from('users').select('username').eq('id', cardOwnerId).maybeSingle();
+          const cardOwnerUsername = (ownerRow as any)?.username || '';
           for (const fu of (foundUsers || []) as any[]) {
             // Skip self-mention and skip the card owner (they already got
             // an activity_comment notif — double-notifying is noisy).
@@ -1015,7 +1018,8 @@ async function handlePOST(req: NextRequest) {
             sendPushToUser(fu.id, {
               title: senderName,
               body: `Mentioned you in a comment`,
-              url: `/profile`,
+              // The comment is on the card owner's profile, not yours.
+              url: cardOwnerUsername ? `/profile/${cardOwnerUsername}` : `/profile/${cardOwnerId}`,
               tag: `mention:${cardId}`,
             });
           }
@@ -4008,6 +4012,97 @@ async function handlePOST(req: NextRequest) {
         const { data } = await admin.from('gchallenges').select('*').eq('id', id).maybeSingle();
         return data as GCH.ChallengeRow | null;
       };
+
+      // Photos/videos for a past goal or challenge (FIT-79): what members
+      // posted or logged with a photo during its dates, plus anything
+      // uploaded to the challenge itself.
+      if (action === 'gch_media') {
+        const { groupId, challengeId, start, end } = p;
+        if (!groupId || !start || !end) return NextResponse.json({ items: [] });
+        const role = await groupRoleOf(groupId, cid);
+        if (!role) {
+          const { data: g } = await admin.from('groups').select('is_private').eq('id', groupId).maybeSingle();
+          if (g?.is_private) return NextResponse.json({ items: [] });
+        }
+        const ids = (Array.isArray(p.userIds) ? p.userIds : []).map(String).slice(0, 200);
+        const fromIso = new Date(start).toISOString();
+        const toIso = new Date(new Date(end).getTime() + 86400000).toISOString();
+        const userCols = 'id, username, full_name, avatar_url';
+        const isVid = (u: string) => /\.(mp4|mov|webm|m4v)(\?|$)/i.test(u);
+        const items: any[] = [];
+        if (challengeId) {
+          const { data: cm } = await admin.from('group_challenge_media').select('media_url, media_type, caption, created_at, user_id').eq('challenge_id', challengeId);
+          for (const m of cm || []) if (m.media_url) items.push({ url: m.media_url, type: m.media_type === 'video' || isVid(m.media_url) ? 'video' : 'photo', userId: m.user_id, at: m.created_at, caption: m.caption || null });
+        }
+        if (ids.length) {
+          const [{ data: posts }, { data: logs }] = await Promise.all([
+            admin.from('posts').select('user_id, caption, media_url, media_urls, media_types, created_at').in('user_id', ids)
+              .gte('created_at', fromIso).lt('created_at', toIso).eq('is_public', true).order('created_at', { ascending: true }).limit(200),
+            admin.from('activity_logs').select('user_id, photo_url, notes, logged_at').in('user_id', ids).not('photo_url', 'is', null)
+              .gte('logged_at', fromIso).lt('logged_at', toIso).order('logged_at', { ascending: true }).limit(200),
+          ]);
+          for (const po of posts || []) {
+            const urls: string[] = Array.isArray(po.media_urls) && po.media_urls.length ? po.media_urls : po.media_url ? [po.media_url] : [];
+            urls.forEach((u, i) => items.push({ url: u, type: (Array.isArray(po.media_types) && po.media_types[i] === 'video') || isVid(u) ? 'video' : 'photo', userId: po.user_id, at: po.created_at, caption: po.caption || null }));
+          }
+          for (const l of logs || []) items.push({ url: l.photo_url, type: isVid(l.photo_url) ? 'video' : 'photo', userId: l.user_id, at: l.logged_at, caption: null });
+        }
+        const seen = new Set<string>();
+        const out = items.filter(i => i.url && !seen.has(i.url) && seen.add(i.url)).sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(0, 120);
+        const uids = Array.from(new Set(out.map(i => i.userId).filter(Boolean)));
+        const { data: us } = uids.length ? await admin.from('users').select(userCols).in('id', uids) : { data: [] as any[] };
+        const users = Object.fromEntries((us || []).map((u: any) => [u.id, u]));
+        return NextResponse.json({ items: out.map(i => ({ ...i, user: users[i.userId] || null })) });
+      }
+
+      // Group badges, in detail (FIT-80): totals, every tier with the date it
+      // was earned and who pushed it over, and contributors most → least.
+      // Rebuilt from members' cardio logs since each one joined the group.
+      if (action === 'gch_badges') {
+        const { groupId } = p;
+        if (!groupId) return NextResponse.json({ badges: [] });
+        const role = await groupRoleOf(groupId, cid);
+        if (!role) {
+          const { data: g } = await admin.from('groups').select('is_private').eq('id', groupId).maybeSingle();
+          if (g?.is_private) return NextResponse.json({ badges: [] });
+        }
+        const { data: mem } = await admin.from('group_members').select('user_id, joined_at').eq('group_id', groupId);
+        const joined: Record<string, string> = {};
+        for (const m of mem || []) joined[m.user_id] = m.joined_at || '1970-01-01T00:00:00Z';
+        const ids = Object.keys(joined);
+        const cats = Array.from(new Set(GBD.GROUP_BADGES.map(d => d.category)));
+        const logs: any[] = [];
+        if (ids.length) {
+          const minJoin = Object.values(joined).sort()[0];
+          for (let off = 0; off < 50000; off += 1000) {
+            const { data: page } = await admin.from('activity_logs').select('user_id, logged_at, workout_category, cardio')
+              .in('user_id', ids.slice(0, 500)).eq('log_type', 'workout').in('workout_category', cats)
+              .gte('logged_at', minJoin).order('logged_at', { ascending: true }).range(off, off + 999);
+            if (!page?.length) break;
+            logs.push(...page);
+            if (page.length < 1000) break;
+          }
+        }
+        const badges = GBD.GROUP_BADGES.map(def => {
+          const per: Record<string, number> = {};
+          const history: { tier: number; at: string; userId: string }[] = [];
+          let total = 0, tier = 0;
+          for (const l of logs) {
+            if (l.workout_category !== def.category || !joined[l.user_id] || l.logged_at < joined[l.user_id]) continue;
+            const v = (Array.isArray(l.cardio) ? l.cardio : []).reduce((a: number, c: any) => a + GBD.cardioValue(def, c), 0);
+            if (!v) continue;
+            per[l.user_id] = (per[l.user_id] || 0) + v;
+            total += v;
+            const t = GBD.tierForTotal(def, total);
+            while (tier < t) { tier++; history.push({ tier, at: l.logged_at, userId: l.user_id }); }
+          }
+          const contributors = Object.entries(per).map(([userId, value]) => ({ userId, value })).sort((a, b) => b.value - a.value);
+          return { metric: def.metric, total, tier, history, contributors };
+        });
+        const uids = Array.from(new Set(badges.flatMap(b => [...b.contributors.map(c => c.userId), ...b.history.map(h => h.userId)])));
+        const { data: us } = uids.length ? await admin.from('users').select('id, username, full_name, avatar_url').in('id', uids) : { data: [] as any[] };
+        return NextResponse.json({ badges, users: Object.fromEntries((us || []).map((u: any) => [u.id, u])) });
+      }
 
       if (action === 'gch_list') {
         const { groupId } = p;

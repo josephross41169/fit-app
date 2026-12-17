@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { wellnessLabel, autoWellnessStyle, isAppleHealth, APPLE_HEALTH_LABEL } from "@/lib/wellnessLabels";
+import { profileHref } from "@/lib/profileLink";
 
 export type FeedMember = { userId: string | null; name: string; username?: string | null; avatarUrl?: string | null; avatar?: string };
 
@@ -244,7 +245,7 @@ export default function GroupActivityFeed({ members, accent = C.green }: { membe
         </div>
       )}
 
-      {open && <DayDetail card={open} accent={accent} onClose={() => setOpen(null)} onProfile={() => { const u = open.member.username; setOpen(null); router.push(u ? `/profile/${u}` : "/profile"); }} />}
+      {open && <DayDetail card={open} accent={accent} onClose={() => setOpen(null)} onProfile={() => { const h = profileHref(open.member.username, (open.member as any).userId); setOpen(null); if (h) router.push(h); }} />}
     </div>
   );
 }

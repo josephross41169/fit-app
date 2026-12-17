@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import GroupBadgesPage from "@/components/GroupBadgesPage";
 import {
   GROUP_BADGES,
   fetchGroupBadgeTotals,
@@ -42,6 +43,8 @@ export default function GroupBadges({
 }) {
   const [totals, setTotals] = useState<GroupBadgeTotal[] | null>(null);
   const [openMetric, setOpenMetric] = useState<string | null>(null);
+  // Full badges page (FIT-80): null = closed, "" = overview, metric = that badge.
+  const [page, setPage] = useState<string | null>(null);
   const [manage, setManage] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [hidden, setHidden] = useState<string[]>(hiddenBadges || []);
@@ -86,6 +89,10 @@ export default function GroupBadges({
     <div style={{ background: C.card, borderRadius: 16, border: `1px solid ${C.border}`, padding: 18, marginTop: 16 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
         <div style={{ fontSize: 16, fontWeight: 900, color: C.text }}>🏅 Group Badges</div>
+        <span style={{ flex: 1 }} />
+        {!manage && (
+          <button onClick={() => setPage("")} style={{ background: "transparent", border: "none", color: "#4A9D6E", fontSize: 12.5, fontWeight: 800, cursor: "pointer", marginRight: isOwner ? 8 : 0 }}>View all ›</button>
+        )}
         {isOwner && (
           <button
             onClick={() => setManage(m => !m)}
@@ -114,7 +121,7 @@ export default function GroupBadges({
                 key={t.metric}
                 onClick={() => {
                   if (manage) { toggleHidden(t.metric); return; }
-                  setOpenMetric(openMetric === t.metric ? null : t.metric);
+                  setPage(t.metric);
                 }}
                 style={{
                   position: "relative",
@@ -180,6 +187,9 @@ export default function GroupBadges({
         </button>
       )}
 
+      {page !== null && (
+        <GroupBadgesPage groupId={groupId} hidden={hidden} initialMetric={page || null} onClose={() => setPage(null)} />
+      )}
       {/* Lazy contributor list — only mounts (and fetches) when a badge is open */}
       {openMetric && !manage && (
         <ContributorList groupId={groupId} metric={openMetric} onClose={() => setOpenMetric(null)} />

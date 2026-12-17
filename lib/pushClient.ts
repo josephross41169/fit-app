@@ -108,7 +108,9 @@ export async function enablePush(userId: string): Promise<void> {
   if (isNativeApp()) {
     const m = await import('./nativePushClient');
     try { localStorage.removeItem('livelee_native_push_off'); } catch {}
-    const perm = await m.registerNativePush(userId, (url) => { window.location.href = url; }, true);
+    // Dynamic pages (e.g. /profile/joe) only exist as a shell in the app bundle.
+    const { toShellHref } = await import('./shellRoutes');
+    const perm = await m.registerNativePush(userId, (url) => { window.location.href = toShellHref(url, true); }, true);
     if (perm !== 'granted') throw new Error('Notifications are turned off for Livelee. Turn them on in your phone\'s Settings → Livelee → Notifications.');
     return;
   }

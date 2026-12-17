@@ -77,9 +77,11 @@ export default function LandingPage() {
         if (!cancelled && data.session) {
           clearTimeout(failSafe);
           if (restoring) {
-            // Give the in-flight route restoration 1.5s to win; if it
+            // Give the in-flight route restoration time to win; if it
             // worked, this component unmounts and the timer is harmless.
-            setTimeout(() => { if (!cancelled) router.replace("/profile"); }, 1500);
+            // 1.5s was too short: a slow load of someone else's profile
+            // bounced you to your own. Still mounted after 6s = it failed.
+            setTimeout(() => { if (!cancelled) router.replace("/profile"); }, 6000);
           } else {
             router.replace("/profile");
           }

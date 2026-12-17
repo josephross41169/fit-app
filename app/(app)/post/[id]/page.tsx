@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { ImagePresets } from "@/lib/imageUrls";
+import { profileHref } from "@/lib/profileLink";
 
 const C = {
   bg: "#0E1311",
@@ -278,7 +279,7 @@ export default function PostDetailPage() {
             </div>
           )}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <Link href={`/profile/${post.user?.username || ""}`} style={{ fontWeight: 800, fontSize: 15, color: C.text, textDecoration: "none" }}>
+            <Link href={profileHref(post.user?.username, (post as any).user_id || (post.user as any)?.id) || "#"} style={{ fontWeight: 800, fontSize: 15, color: C.text, textDecoration: "none" }}>
               {post.user?.full_name || "Unknown"}
             </Link>
             <div style={{ fontSize: 12, color: C.sub }}>@{post.user?.username || "user"} &middot; {createdLabel}</div>

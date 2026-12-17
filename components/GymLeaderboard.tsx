@@ -19,6 +19,7 @@
 
 import React, { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
+import { profileHref } from "@/lib/profileLink";
 
 // ─── Types + categories ─────────────────────────────────────────────────
 
@@ -252,7 +253,7 @@ function LeaderboardRow({ rank, entry }: { rank: number; entry: Entry }) {
         {/* If tagged, link to their profile. Otherwise plain text. */}
         {entry.tagged_user_id ? (
           <a
-            href={`/profile/${entry.tagged_user_id}`}
+            href={profileHref((entry as any).username, entry.tagged_user_id) || "#"}
             style={{
               fontWeight: 800, fontSize: 14, color: "#F0F0F0", textDecoration: "none",
               display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",

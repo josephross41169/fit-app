@@ -18,6 +18,8 @@ import GroupBadges from "@/components/GroupBadges";
 import GroupChallenges from "@/components/GroupChallenges";
 import GroupActivityFeed from "@/components/GroupActivityFeed";
 import PostDeleteMenu from "@/components/PostDeleteMenu";
+import { profileHref } from "@/lib/profileLink";
+import GroupHistory from "@/components/GroupHistory";
 
 // ── UserAvatar ─────────────────────────────────────────────────────────────
 // Robust avatar with initials fallback. The previous inline implementation
@@ -732,6 +734,8 @@ export default function GroupPage() {
   // its own. This unifies the pattern across all three challenge types.
   const [warHistoryTab, setWarHistoryTab] = useState<"active"|"past">("active");
   const [goalsHistoryTab, setGoalsHistoryTab] = useState<"active"|"past">("active");
+  // Past goals & challenges open as their own full page (FIT-79).
+  const [showGroupHistory, setShowGroupHistory] = useState(false);
   const [openGoalId, setOpenGoalId] = useState<string | null>(null);
   const goalSyncedFor = useRef<string | null>(null);
   const [postLikes, setPostLikes] = useState<Record<string,number>>({});
@@ -1617,6 +1621,7 @@ export default function GroupPage() {
       avatarVideoUrl: e.user?.avatar_video_url || null,
         name: e.user?.full_name || e.user?.username || 'Unknown',
         username: e.user?.username || null,
+        userId: e.user_id || e.user?.id || null,
         score: `${e.score} ${e.metric_label || ''}`,
         metric: e.metric_label || '',
         value: `${e.score} pts`,
@@ -2670,7 +2675,7 @@ export default function GroupPage() {
                 return (
                   <div key={i} style={{ background:C.white, borderRadius:14, border:`2px solid ${C.blueMid}`, marginBottom:10, padding:"14px 16px", display:"flex", alignItems:"center", gap:12, position:"relative" }}>
                     {/* Tapping the body navigates to profile */}
-                    <div onClick={() => router.push(m.username ? `/profile/${m.username}` : '/profile')}
+                    <div onClick={() => { const h = profileHref(m.username, m.userId); if (h) router.push(h); }}
                       onMouseEnter={() => m.username && router.prefetch(`/profile/${m.username}`)}
                       onPointerEnter={() => m.username && router.prefetch(`/profile/${m.username}`)}
                       style={{ display:"flex", alignItems:"center", gap:12, flex:1, minWidth:0, cursor:"pointer" }}>
@@ -3182,6 +3187,11 @@ export default function GroupPage() {
 
             return (
               <div style={{ background:C.white, borderRadius:20, border:`2px solid ${C.blueMid}`, padding:"16px 18px", marginBottom:20 }}>
+                {showGroupHistory && (
+                  <GroupHistory groupId={dbGroup.id} pastGoals={pastGoals}
+                    metricMeta={(m: string) => GMETRICS[m] || GMETRICS.workouts}
+                    onClose={() => setShowGroupHistory(false)} />
+                )}
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14,gap:10}}>
                   <div style={{fontWeight:900,fontSize:18,color:"#F0F0F0"}}>🎯 Group Goals</div>
                   {isOwnerOrMod && (
@@ -3197,9 +3207,9 @@ export default function GroupPage() {
                 <div style={{display:"flex",gap:6,marginBottom:14,background:"#161D19",borderRadius:10,padding:3}}>
                   {([
                     {key:"active",label:`⚡ Active (${activeGoals.length})`},
-                    {key:"past",  label:`🏁 Past (${pastGoals.length})`},
+                    {key:"past",  label:`🏁 Past goals & challenges ›`},
                   ] as const).map(t=>(
-                    <button key={t.key} onClick={()=>setGoalsHistoryTab(t.key)} style={{
+                    <button key={t.key} onClick={()=> t.key === "past" ? setShowGroupHistory(true) : setGoalsHistoryTab("active")} style={{
                       flex:1,padding:"7px 6px",borderRadius:7,border:"none",cursor:"pointer",
                       fontWeight:700,fontSize:11,
                       background:goalsHistoryTab===t.key?"linear-gradient(135deg,#1F5F3F,#4A9D6E)":"transparent",
@@ -3589,12 +3599,12 @@ export default function GroupPage() {
                   </div>
                   <div style={{ padding:"8px 0" }}>
                     {leaderboardGroups[0][1].entries.map((entry:any) => {
-                      const profileHref = entry.username ? `/profile/${entry.username}` : '/profile';
+                      const entryHref = profileHref(entry.username, entry.userId);
                       return (
                       <div key={`${entry.challengeId}-${entry.rank}`} style={{ display:"flex", alignItems:"center", gap:14, padding:"14px 20px", borderBottom:`1px solid ${C.blueLight}`, cursor:"pointer" }}
-                        onClick={() => router.push(profileHref)}
-                        onMouseEnter={() => router.prefetch(profileHref)}
-                        onPointerEnter={() => router.prefetch(profileHref)}>
+                        onClick={() => entryHref && router.push(entryHref)}
+                        onMouseEnter={() => entryHref && router.prefetch(entryHref)}
+                        onPointerEnter={() => entryHref && router.prefetch(entryHref)}>
                         <div style={{ width:32, height:32, borderRadius:"50%", background:entry.rank<=3?`linear-gradient(135deg,${["#F5A623","#9E9E9E","#CD7F32"][entry.rank-1]},${["#FFD700","#BDBDBD","#E8A87C"][entry.rank-1]})`:"#1A2A1A", display:"flex", alignItems:"center", justifyContent:"center", fontWeight:900, fontSize:13, color:entry.rank<=3?"#fff":C.sub, flexShrink:0 }}>
                           {entry.rank <= 3 ? ["🥇","🥈","🥉"][entry.rank-1] : `#${entry.rank}`}
                         </div>
@@ -3623,12 +3633,12 @@ export default function GroupPage() {
                     </div>
                     <div style={{ padding:"8px 0" }}>
                       {challengeGroup.entries.map((entry:any) => {
-                        const profileHref = entry.username ? `/profile/${entry.username}` : '/profile';
+                        const entryHref = profileHref(entry.username, entry.userId);
                         return (
                         <div key={`${challengeKey}-${entry.rank}`} style={{ display:"flex", alignItems:"center", gap:14, padding:"14px 20px", borderBottom:`1px solid ${C.blueLight}`, cursor:"pointer" }}
-                          onClick={() => router.push(profileHref)}
-                          onMouseEnter={() => router.prefetch(profileHref)}
-                          onPointerEnter={() => router.prefetch(profileHref)}>
+                          onClick={() => entryHref && router.push(entryHref)}
+                          onMouseEnter={() => entryHref && router.prefetch(entryHref)}
+                          onPointerEnter={() => entryHref && router.prefetch(entryHref)}>
                           <div style={{ width:32, height:32, borderRadius:"50%", background:entry.rank<=3?`linear-gradient(135deg,${["#F5A623","#9E9E9E","#CD7F32"][entry.rank-1]},${["#FFD700","#BDBDBD","#E8A87C"][entry.rank-1]})`:"#1A2A1A", display:"flex", alignItems:"center", justifyContent:"center", fontWeight:900, fontSize:13, color:entry.rank<=3?"#fff":C.sub, flexShrink:0 }}>
                             {entry.rank <= 3 ? ["🥇","🥈","🥉"][entry.rank-1] : `#${entry.rank}`}
                           </div>
@@ -4733,7 +4743,7 @@ export default function GroupPage() {
                   onMouseEnter={e => (e.currentTarget as HTMLDivElement).style.borderColor = catColor}
                   onMouseLeave={e => (e.currentTarget as HTMLDivElement).style.borderColor = C.darkBorder}
                 >
-                  <div onClick={() => router.push(m.username ? `/profile/${m.username}` : '/profile')}
+                  <div onClick={() => { const h = profileHref(m.username, m.userId); if (h) router.push(h); }}
                     onMouseEnter={() => m.username && router.prefetch(`/profile/${m.username}`)}
                     onPointerEnter={() => m.username && router.prefetch(`/profile/${m.username}`)}
                     style={{ display:"flex", alignItems:"center", gap:11, flex:1, minWidth:0, cursor:"pointer" }}>

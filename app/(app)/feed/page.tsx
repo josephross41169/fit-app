@@ -29,6 +29,7 @@ import { notifHref } from "@/lib/notifLinks";
 import { clearUnreadNotifs } from "@/lib/useUnreadCounts";
 import { wellnessLabel, autoWellnessStyle, isAppleHealth, APPLE_HEALTH_LABEL } from "@/lib/wellnessLabels";
 import { prettyWorkoutType, workoutSource } from "@/lib/workoutSource";
+import { profileHref } from "@/lib/profileLink";
 
 const C = {
   blue:"#1F5F3F", greenLight:"#161D19", greenMid:"#1B231E",
@@ -1054,7 +1055,7 @@ function SideUserBlock({ post, userBadges = [] }: { post: Post; userBadges?: str
           dependency injected here). */}
       <div style={{ display:"flex",alignItems:"center",gap:12,padding:"14px 16px 12px",borderBottom:`1px solid ${C.darkBorder}` }}>
         <div
-          onClick={() => router.push(`/profile/${post.username}`)}
+          onClick={() => { const h = profileHref(post.username, (post as any)._ownerId || (post as any)._userId || (post as any).user_id); if (h) router.push(h); }}
           style={{ cursor:"pointer", flexShrink:0 }}
           aria-label={`Open ${post.user}'s profile`}
           role="link"
@@ -1068,7 +1069,7 @@ function SideUserBlock({ post, userBadges = [] }: { post: Post; userBadges?: str
           </TierFrame>
         </div>
         <div
-          onClick={() => router.push(`/profile/${post.username}`)}
+          onClick={() => { const h = profileHref(post.username, (post as any)._ownerId || (post as any)._userId || (post as any).user_id); if (h) router.push(h); }}
           style={{ flex:1, minWidth:0, cursor:"pointer" }}
           role="link"
         >
@@ -1418,7 +1419,7 @@ const PostCardInner = memo(function PostCard({ post, onUpdate, onDelete, onRepor
             a PR, so the extra corner badge was redundant.) */}
         {/* Header — pine green bar */}
         <div style={{ display:"flex",alignItems:"center",gap:12,padding:"12px 16px",background:"linear-gradient(135deg,#1F5F3F,#2E7D54)" }}>
-          <div onClick={() => router.push(`/profile/${post.username}`)} style={{ cursor:"pointer",flexShrink:0 }}>
+          <div onClick={() => { const h = profileHref(post.username, (post as any)._ownerId || (post as any)._userId || (post as any).user_id); if (h) router.push(h); }} style={{ cursor:"pointer",flexShrink:0 }}>
             <TierFrame tier={post.tier || "default"} size={46}>
               <div style={{ width:"100%",height:"100%",background:`linear-gradient(135deg,${C.blue},#4ADE80)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15,fontWeight:900,color:"#fff",overflow:"hidden" }}>
                 {post.avatar && (post.avatar.startsWith('http') || post.avatar.startsWith('/'))
@@ -1432,7 +1433,7 @@ const PostCardInner = memo(function PostCard({ post, onUpdate, onDelete, onRepor
               </div>
             </TierFrame>
           </div>
-          <div style={{ flex:1,cursor:"pointer" }} onClick={() => router.push(`/profile/${post.username}`)}>
+          <div style={{ flex:1,cursor:"pointer" }} onClick={() => { const h = profileHref(post.username, (post as any)._ownerId || (post as any)._userId || (post as any).user_id); if (h) router.push(h); }}>
             <div style={{ display:"flex",alignItems:"center",gap:6,flexWrap:"wrap" }}>
               <span style={{ fontWeight:900,fontSize:15,color:"#fff" }}>{post.user}</span>
               <TierBadgeChip tier={post.tier || "default"} small />
@@ -1863,7 +1864,7 @@ const PostCardInner = memo(function PostCard({ post, onUpdate, onDelete, onRepor
             rawText={post.caption}
             caption={post.caption ? renderMentions(post.caption) : undefined}
             tags={postTags(post)}
-            onNameClick={() => router.push(`/profile/${post.username}`)}
+            onNameClick={() => { const h = profileHref(post.username, (post as any)._ownerId || (post as any)._userId || (post as any).user_id); if (h) router.push(h); }}
           />
         )}
 

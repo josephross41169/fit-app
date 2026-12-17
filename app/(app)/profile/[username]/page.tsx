@@ -14,6 +14,7 @@ import { useShellParams } from "@/lib/shellRoutes";
 import { supabase } from "@/lib/supabase";
 import ProfilePage from "../page";
 import { ProfileHeaderSkeleton, SkeletonStyles } from "@/components/Skeleton";
+import { looksLikeUserId } from "@/lib/profileLink";
 
 export default function PublicProfilePage() {
   const params = useShellParams();
@@ -27,11 +28,9 @@ export default function PublicProfilePage() {
       if (!username || username === "_") return; // wait for the real username (app shell)
       setStatus("loading");
       try {
-        const { data } = await supabase
-          .from("users")
-          .select("*")
-          .eq("username", username)
-          .single();
+        // Links that only knew someone's user id use /profile/<id>.
+        let { data } = await supabase.from("users").select("*").eq("username", username).maybeSingle();
+        if (!data && looksLikeUserId(username)) ({ data } = await supabase.from("users").select("*").eq("id", username).maybeSingle());
         if (!alive) return;
         if (!data) { setStatus("notfound"); return; }
         setProfileRow(data);
@@ -65,5 +64,5 @@ export default function PublicProfilePage() {
   }
 
   // Render the one true profile page for this user, read-only.
-  return <ProfilePage overrideUserId={profileRow.id} overrideProfile={profileRow} />;
+  return <ProfilePage key={profileRow.id} overrideUserId={profileRow.id} overrideProfile={profileRow} />;
 }
