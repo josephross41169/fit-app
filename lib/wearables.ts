@@ -232,6 +232,14 @@ export async function saveDaily(userId: string, p: Provider, rows: { kind: "step
   if (error) console.error(`[${p}] save daily`, error.message);
 }
 
+/** Tracked sleep → sleep_logs (one row per night per device). Not a wellness log. */
+export async function saveSleep(userId: string, p: Provider, rows: Array<Record<string, any> & { night: string; total_min: number }>) {
+  const out = rows.filter(r => r.night && r.total_min > 0).map(r => ({ ...r, user_id: userId, source: p, total_min: Math.round(r.total_min) }));
+  if (!out.length) return;
+  const { error } = await admin().from("sleep_logs").upsert(out, { onConflict: "user_id,source,night" });
+  if (error) console.error(`[${p}] save sleep`, error.message);
+}
+
 // ── WHOOP pull ───────────────────────────────────────────────────────────────
 async function whoopPages(token: string, path: string, startISO: string): Promise<any[]> {
   const all: any[] = [];
@@ -268,16 +276,31 @@ export async function syncWhoop(conn: any): Promise<number> {
       strain: w.score?.strain ?? null,
     })));
   const sleeps = await whoopPages(token, "activity/sleep", startISO);
-  const byDay: Record<string, number> = {};
+  const recov = await whoopPages(token, "recovery", startISO);
+  const recBySleep: Record<string, any> = {};
+  for (const r of recov) if (r.sleep_id) recBySleep[String(r.sleep_id)] = r.score || {};
+  const nights: Record<string, any> = {};
   for (const s of sleeps) {
     if (s.nap || !s.end) continue;
     const st = s.score?.stage_summary;
-    const ms = st ? (st.total_in_bed_time_milli || 0) - (st.total_awake_time_milli || 0)
-      : new Date(s.end).getTime() - new Date(s.start).getTime();
-    const day = String(s.end).slice(0, 10);
-    byDay[day] = Math.max(byDay[day] || 0, ms / 60000);
+    const min = (x: any) => (x != null ? x / 60000 : null);
+    const total = st ? ((st.total_in_bed_time_milli || 0) - (st.total_awake_time_milli || 0)) / 60000
+      : (new Date(s.end).getTime() - new Date(s.start).getTime()) / 60000;
+    // Night = local date you woke up (WHOOP gives the offset, e.g. "-08:00")
+    const m = /^([+-])(\d{2}):(\d{2})$/.exec(String(s.timezone_offset || ""));
+    const offMin = m ? (m[1] === "-" ? -1 : 1) * (parseInt(m[2]) * 60 + parseInt(m[3])) : 0;
+    const night = new Date(new Date(s.end).getTime() + offMin * 60000).toISOString().slice(0, 10);
+    const rec = recBySleep[String(s.id)] || {};
+    const row = {
+      night, start_at: s.start, end_at: s.end, total_min: total,
+      awake_min: min(st?.total_awake_time_milli), rem_min: min(st?.total_rem_sleep_time_milli),
+      light_min: min(st?.total_light_sleep_time_milli), deep_min: min(st?.total_slow_wave_sleep_time_milli),
+      score: s.score?.sleep_performance_percentage ?? null, awakenings: st?.disturbance_count ?? null,
+      resting_hr: rec.resting_heart_rate ?? null, hrv: rec.hrv_rmssd_milli ?? null, stages: null,
+    };
+    if (!nights[night] || row.total_min > nights[night].total_min) nights[night] = row;
   }
-  await saveDaily(conn.user_id, "whoop", Object.entries(byDay).map(([day, v]) => ({ kind: "sleep", day, value: v })));
+  await saveSleep(conn.user_id, "whoop", Object.values(nights));
   await admin().from("wearable_connections").update({ last_synced: new Date().toISOString() }).eq("user_id", conn.user_id).eq("provider", "whoop");
   return n;
 }

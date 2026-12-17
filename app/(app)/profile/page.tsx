@@ -15,6 +15,8 @@ import { BadgeShowcase, BadgeDetailSheet } from "@/components/BadgeShowcase";
 import FollowButton from "@/components/FollowButton";
 import { artForActivity } from "@/lib/badgeArt";
 import { wellnessLabel, autoWellnessStyle, isAppleHealth, APPLE_HEALTH_LABEL } from "@/lib/wellnessLabels";
+import { SleepDaySection } from "@/components/Sleep";
+import type { SleepNight } from "@/lib/sleep";
 import { prettyWorkoutType, workoutSource } from "@/lib/workoutSource";
 import { HighlightsStrip, isVideoUrl } from "@/components/GroupHighlights";
 import HighlightAlbums from "@/components/HighlightAlbums";
@@ -429,8 +431,8 @@ function MonthCard({ mDays, makeCard }: { mDays: any[]; makeCard: (d:any)=>React
 }
 
 // ── Day Card ──────────────────────────────────────────────────────────────────
-type DayCardProps = { day: typeof DAYS[0]; workoutLogId?: string | null; nutritionLogIds?: string[]; wellnessLogIds?: string[]; onDelete?: ()=>void; onLogSaved?: ()=>void; earnedBadges?: string[]; userLevel?: number; editable?: boolean; owner?: { name: string; username?: string; avatarUrl?: string | null } };
-function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, onLogSaved, earnedBadges = [], userLevel = 1, editable = true, owner}:DayCardProps) {
+type DayCardProps = { day: typeof DAYS[0]; workoutLogId?: string | null; nutritionLogIds?: string[]; wellnessLogIds?: string[]; onDelete?: ()=>void; onLogSaved?: ()=>void; earnedBadges?: string[]; userLevel?: number; editable?: boolean; owner?: { name: string; username?: string; avatarUrl?: string | null }; sleep?: SleepNight | null };
+function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, onLogSaved, earnedBadges = [], userLevel = 1, editable = true, owner, sleep}:DayCardProps) {
   // "Share your day" screen (components/ShareCardSheet.tsx).
   const [shareOpen, setShareOpen] = useState(false);
   const { user } = useAuth();
@@ -1720,6 +1722,8 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
           // or "+ Log Wellness" button here.
           null
         )}
+        {/* ── SLEEP (from a connected watch) — its own section under Wellness ── */}
+        {sleep && <SleepDaySection night={sleep} userId={sleep.user_id} />}
         {/* ── BADGES ── */}
         {earnedBadges.length > 0 && (
           <div style={{ marginTop:16, paddingTop:14, borderTop:`1px solid ${C.purpleMid}` }}>
@@ -2189,6 +2193,8 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
 
   // ── Real activity log state ──
   const [realDays, setRealDays] = useState<typeof DAYS>([]);
+  // Sleep nights (sleep_logs) keyed by wake-up date — own profile only.
+  const [sleepByNight, setSleepByNight] = useState<Record<string, SleepNight>>({});
   // Raw individual workout logs — one entry per actual logged workout
   // (not aggregated by day). Used by WorkoutProgressGraphs so multi-workout
   // days count correctly. Each entry is the full activity_logs row.
@@ -2408,7 +2414,8 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
         return;
       }
       setRawWorkoutLogs(data.filter((l: any) => l.log_type === 'workout'));
-      setRealDays(buildDaysFromLogs(data));
+      // Tracked sleep has its own Sleep section — keep synced sleep out of Wellness.
+      setRealDays(buildDaysFromLogs(data.filter((l: any) => !(l.log_type === 'wellness' && /^sleep$/i.test(l.wellness_type || '') && l.external_source))));
     } catch (e) {
       console.error('Failed to load activity logs:', e);
       setRealDays([]);
@@ -2421,6 +2428,19 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
     loadActivityLogs(50).finally(() => setLoadingLogs(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, loadActivityLogs]);
+
+  // Sleep from a connected watch (Garmin / WHOOP / Apple Watch). Shown only
+  // on your own Activity Log, and only when a device has sent sleep.
+  useEffect(() => {
+    if (!user || !isOwn || !viewUserId) { setSleepByNight({}); return; }
+    (supabase as any).from('sleep_logs').select('*').eq('user_id', viewUserId)
+      .order('night', { ascending: false }).limit(120)
+      .then(({ data, error }: any) => {
+        if (error || !data) return;
+        import('@/lib/sleep').then(m => setSleepByNight(m.bestPerNight(data)));
+      });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, viewUserId, isOwn]);
 
   const loadMonthLogs = useCallback(async () => {
     if (!viewUserId) return;
@@ -5626,6 +5646,11 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                       // Wiring it through means edits actually update existing
                       // rows.
                       wellnessLogIds={(day as any)._wellnessLogIds}
+                      sleep={(() => {
+                        const dd = (day as any)._date ? new Date((day as any)._date) : null;
+                        if (!dd) return null;
+                        return sleepByNight[`${dd.getFullYear()}-${String(dd.getMonth() + 1).padStart(2, "0")}-${String(dd.getDate()).padStart(2, "0")}`] || null;
+                      })()}
                       earnedBadges={(() => {
                         // Only badges earned on THIS day. Match the day's local
                         // date against the badge_id → earned-day map. Falls back
