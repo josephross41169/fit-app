@@ -1,5 +1,6 @@
 "use client";
 import { tidyNum } from "@/lib/fmtNum";
+import { categoryForExercise } from "@/lib/workoutStats";
 import ShareCardSheet from "@/components/ShareCardSheet";
 import ShareMonthSheet from "@/components/ShareMonthSheet";
 import { fmtTimedSec } from "@/lib/timedFormat";
@@ -443,6 +444,7 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
   const [menuOpen,setMenuOpen] = useState(false);
   const [nut,setNut]         = useState(false);
   const [woOpen,setWoOpen]   = useState(false);
+  const [rowOpen,setRowOpen] = useState<Record<string,boolean>>({});
   const [wellOpen,setWellOpen] = useState(false);
   const [editWo,setEditWo]   = useState(false);
   const [editNut,setEditNut] = useState(false);
@@ -853,13 +855,52 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
   // profile card, so they should echo the same metal tone instead of the
   // old hardcoded purple (now green). collapsed = header bar, body = expanded area,
   // border = card edge, chip* = the "Edit" pill.
-  const tierInner =
-    lvl >= 6 ? { collapsed:"#0E2A33", body:"#0B2129", border:"#1C4A56", chip:"rgba(103,232,249,0.14)", chipBorder:"rgba(103,232,249,0.4)", chipText:"#A5F3FC", iconBg:"rgba(103,232,249,0.16)", iconBorder:"rgba(103,232,249,0.4)", chevBg:"#10323B", chevBorder:"#1C4A56" } :
-    lvl >= 5 ? { collapsed:"#0F2E22", body:"#0B2419", border:"#1C4A38", chip:"rgba(16,185,129,0.14)", chipBorder:"rgba(16,185,129,0.4)", chipText:"#6EE7B7", iconBg:"rgba(16,185,129,0.16)", iconBorder:"rgba(16,185,129,0.4)", chevBg:"#10342633", chevBorder:"#1C4A38" } :
-    lvl >= 4 ? { collapsed:"#2A2008", body:"#211900", border:"#4A3A14", chip:"rgba(255,215,0,0.14)", chipBorder:"rgba(255,215,0,0.4)", chipText:"#FDE68A", iconBg:"rgba(255,215,0,0.16)", iconBorder:"rgba(255,215,0,0.4)", chevBg:"#2A2008", chevBorder:"#4A3A14" } :
-    lvl >= 3 ? { collapsed:"#23262F", body:"#1B1E25", border:"#3A3E4A", chip:"rgba(212,212,220,0.14)", chipBorder:"rgba(212,212,220,0.45)", chipText:"#E5E5EA", iconBg:"rgba(212,212,220,0.16)", iconBorder:"rgba(212,212,220,0.45)", chevBg:"#2A2D38", chevBorder:"#3A3E4A" } :
-    lvl >= 2 ? { collapsed:"#2A1A0E", body:"#211309", border:"#4A3018", chip:"rgba(205,127,50,0.16)", chipBorder:"rgba(205,127,50,0.45)", chipText:"#E8A87C", iconBg:"rgba(205,127,50,0.18)", iconBorder:"rgba(205,127,50,0.45)", chevBg:"#3A2410", chevBorder:"#4A3018" } :
-    { collapsed:"#111811", body:"#0E1311", border:"#2A3A2A", chip:"rgba(46,125,84,0.12)", chipBorder:"rgba(46,125,84,0.35)", chipText:"#4A9D6E", iconBg:"rgba(46,125,84,0.16)", iconBorder:"rgba(46,125,84,0.35)", chevBg:"#1F1636", chevBorder:"#2A3A2A" };
+  // Option A (FIT-85): flat cards for every level. The level's metal colour
+  // survives only as the card's border (tierEdge) so level rewards still show.
+  const tierEdge =
+    lvl >= 6 ? "#2C6B7A" : lvl >= 5 ? "#1F6B4E" : lvl >= 4 ? "#6B5A1E" :
+    lvl >= 3 ? "#4A4E5A" : lvl >= 2 ? "#6B4524" : "#243329";
+  const tierInner = { collapsed:"#18211C", body:"#18211C", border:"#243329", chip:"rgba(46,125,84,0.12)", chipBorder:"rgba(46,125,84,0.35)", chipText:"#7FBF98", iconBg:"rgba(46,125,84,0.16)", iconBorder:"rgba(46,125,84,0.35)", chevBg:"#1B231E", chevBorder:"#243329" };
+
+  // Lifting title from the muscles trained, e.g. "Chest", "Biceps & Triceps".
+  const muscleTitle = (exs: any[], fallback?: string) => {
+    const tally: Record<string, number> = {};
+    (exs || []).forEach((ex: any) => {
+      const cat = ex?.isCircuit ? "Core" : categoryForExercise(String(ex?.name || ""));
+      if (cat) tally[cat] = (tally[cat] || 0) + (Number(ex?.sets) || 1);
+    });
+    const top = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k);
+    if (top.length === 0) return fallback && fallback.trim() ? fallback : "Workout";
+    return top.length === 1 ? top[0] : `${top.slice(0, -1).join(", ")} & ${top[top.length - 1]}`;
+  };
+  const woFull = workout;
+  const woFor = (mode: "lift" | "cardio") => woFull
+    ? (mode === "lift" ? { ...woFull, cardio: [] } as Workout : { ...woFull, exercises: [] } as Workout)
+    : null;
+  const woModes: ("lift" | "cardio")[] = (() => {
+    if (!woFull) return [];
+    const m: ("lift" | "cardio")[] = [];
+    if (((woFull as any).cardio || []).length) m.push("cardio");
+    if ((woFull.exercises || []).length) m.push("lift");
+    return m.length ? m : ["lift"];
+  })();
+  const lineIcon = (kind: string, color: string, size = 18) => {
+    const paths: Record<string, string> = {
+      run: "M13 4a2 2 0 1 0 0 .01M4 17l4-1 2-3M9 21l2-5-3-3 4-4 3 3h3M11 9l-3 1-2 3",
+      lift: "M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12",
+      leaf: "M5 19c8 0 14-6 14-14-8 0-14 6-14 14zM5 19l7-7",
+      food: "M7 3v8M4 3v5a3 3 0 0 0 6 0V3M7 11v10M17 3c-2 2-3 4-3 7h3v11",
+      rest: "M4 12h4l-4 6h4M12 6h5l-5 7h5",
+    };
+    return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind] || paths.lift}/></svg>;
+  };
+  const ACT = {
+    cardio: { c: "#8FC9FF", bg: "rgba(143,201,255,0.12)", icon: "run" },
+    lift:   { c: "#FFB870", bg: "rgba(255,184,112,0.12)", icon: "lift" },
+    well:   { c: "#7FBF98", bg: "rgba(127,191,152,0.12)", icon: "leaf" },
+    food:   { c: "#F5C26B", bg: "rgba(245,194,107,0.12)", icon: "food" },
+    rest:   { c: "#9DB0A6", bg: "rgba(157,176,166,0.12)", icon: "rest" },
+  } as const;
 
   // Pulled out of JSX so both the (hidden) share button and the ⋯ menu
   // can reference the same payload without duplicating this large object.
@@ -942,27 +983,28 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
   return (<>
     {lb && <Lightbox src={lb} onClose={()=>{ if (lb.startsWith("blob:")) URL.revokeObjectURL(lb); setLb(null); }}/>}
     {shareOpen && <ShareCardSheet day={day} owner={owner || { name: "Livelee athlete" }} earnedBadgeIds={earnedBadges} onClose={()=>setShareOpen(false)} />}
-    <div className={tierCardClass} style={{...tierCardStyle, borderRadius:22, marginBottom:16, overflow:"hidden"}}>
+    <div style={{background:"#141B17", border:`1px solid ${tierEdge}`, borderRadius:18, marginBottom:12, overflow:"hidden"}}>
 
       {/* HEADER */}
-      <button onClick={()=>setOpen(o=>!o)} style={{width:"100%",display:"flex",flexDirection:"column",alignItems:"stretch",gap:12,padding:"18px 20px",cursor:"pointer",background:open?headerOpenBg:headerClosedBg,border:"none",textAlign:"left",borderRadius:open?"22px 22px 0 0":"22px",transition:"background 0.2s"}}>
+      <button onClick={()=>setOpen(o=>!o)} style={{width:"100%",display:"flex",flexDirection:"column",alignItems:"stretch",gap:12,padding:"12px 8px 12px 14px",cursor:"pointer",background:"transparent",border:"none",textAlign:"left"}}>
         {/* Single compact row: date badge + summary text + controls (chevron + ⋯ menu) */}
         <div style={{display:"flex",alignItems:"center",gap:14,width:"100%"}}>
-        <div style={{width:52,height:52,borderRadius:15,flexShrink:0,background:`linear-gradient(135deg,${C.purple},#4A9D6E)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",boxShadow:"0 4px 12px rgba(46,125,84,0.35)"}}>
-          <span style={{color:"#fff",fontWeight:900,fontSize:21,lineHeight:1}}>{d}</span>
-          <span style={{color:"rgba(255,255,255,0.85)",fontSize:10,fontWeight:700}}>{MONTHS[m-1]}</span>
+        <div style={{width:44,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",lineHeight:1}}>
+          <span style={{color:C.text,fontWeight:900,fontSize:24}}>{d}</span>
+          <span style={{color:"#9DB0A6",fontSize:11,fontWeight:700,textTransform:"uppercase",marginTop:3}}>{MONTHS[m-1]}</span>
         </div>
+        <div style={{width:1,alignSelf:"stretch",background:"#243329",flexShrink:0}}/>
         <div style={{flex:1,minWidth:0}}>
-          <div style={{fontWeight:900,fontSize:19,color:C.text}}>{day.label}</div>
+          <div style={{fontWeight:800,fontSize:16,color:C.text}}>{day.label}</div>
           {(() => {
             // Summary pills: show at most three — Lifting, Cardio, Wellness —
             // each only when that day actually has it. This keeps the collapsed
             // card short; full details live in the expanded view. (Previously we
             // rendered a chip per cardio entry + duration + calories + kcal +
             // protein + each supplement, which made cards very tall and noisy.)
-            const pill = (key: string, emoji: string, label: string) => (
-              <span key={key} style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,color:"#C9C2DE",background:"#15111E",border:"1px solid #2E2440",borderRadius:99,padding:"5px 12px",whiteSpace:"nowrap"}}>
-                <span aria-hidden="true">{emoji}</span>{label}
+            const pill = (key: keyof typeof ACT, _emoji: string, label: string) => (
+              <span key={key} style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:12,fontWeight:700,color:ACT[key].c,background:ACT[key].bg,borderRadius:99,padding:"4px 10px",whiteSpace:"nowrap"}}>
+                {lineIcon(ACT[key].icon, ACT[key].c, 13)}{label}
               </span>
             );
             const pills: React.ReactNode[] = [];
@@ -982,12 +1024,12 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
         </div>
         {/* Controls: chevron (expand) + ⋯ menu — kept inline so the card stays short */}
         <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
-          <div style={{width:32,height:32,borderRadius:"50%",background:"#1B231E",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",transform:open?"rotate(180deg)":"rotate(0deg)",transition:"transform 0.25s"}}>
-            <svg viewBox="0 0 24 24" fill="none" stroke={C.purple} strokeWidth="2.5" style={{width:15,height:15}}><path d="M6 9l6 6 6-6"/></svg>
+          <div style={{width:36,height:36,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",transform:open?"rotate(180deg)":"rotate(0deg)",transition:"transform 0.25s"}}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="#9DB0A6" strokeWidth="2.5" style={{width:18,height:18}}><path d="M6 9l6 6 6-6"/></svg>
           </div>
           {/* ⋯ menu always available (Share works for any day; Delete only if onDelete given) */}
           <div style={{position:"relative",flexShrink:0}} onClick={e=>e.stopPropagation()}>
-              <button onClick={()=>{setMenuOpen(o=>!o);setConfirmDel(false);}} aria-label="More actions" style={{width:32,height:32,borderRadius:"50%",background:menuOpen?"#1A2A1A":"#1B231E",border:"none",color:"#4A9D6E",fontSize:18,fontWeight:900,lineHeight:1,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>⋯</button>
+              <button onClick={()=>{setMenuOpen(o=>!o);setConfirmDel(false);}} aria-label="More actions" style={{width:36,height:36,borderRadius:10,background:menuOpen?"#1B231E":"transparent",border:"none",color:"#9DB0A6",fontSize:18,fontWeight:900,lineHeight:1,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>⋯</button>
               {menuOpen && (<>
                 {/* tap-away backdrop */}
                 <div onClick={()=>{setMenuOpen(false);setConfirmDel(false);}} style={{position:"fixed",inset:0,zIndex:40}}/>
@@ -1012,7 +1054,7 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
       </button>
 
       {/* BODY */}
-      {open && <div style={{padding:"24px 24px 28px",borderTop:`2px solid ${C.purpleMid}`,background:"#111811"}}>
+      {open && <div style={{padding:"12px 12px 14px",borderTop:"1px solid #243329",background:"transparent"}}>
 
         {/* Photos — display only. Photos are added from the Post page, so the
             "Add Photos" button + dropzone are removed here. Section hidden when
@@ -1168,53 +1210,53 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
               </div>
             </div>
           </div>
-        ) : workout ? (
-          <div style={{borderRadius:16,overflow:"hidden",border:`1px solid ${tierInner.border}`,marginBottom:20,background:tierInner.body}}>
-            <button onClick={()=>setWoOpen(o=>!o)} style={{width:"100%",background:tierInner.collapsed,padding:"13px 16px",display:"flex",flexDirection:"column",alignItems:"stretch",gap:7,border:"none",borderBottom:woOpen?`1px solid ${tierInner.border}`:"none",cursor:"pointer",textAlign:"left"}}>
-              <div style={{display:"flex",alignItems:"center",gap:12,width:"100%"}}>
-                {(() => {
-                  // Badge for what this workout was: lifts if there were
-                  // exercises, otherwise the first cardio type (run, bike…).
-                  const cardioTypes = ((workout as any).cardio || []).map((c:any) => cardioLabel(c));
-                  const art = (workout.exercises || []).length ? artForActivity("lift") : (artForActivity(cardioTypes[0]) || artForActivity(workout.type) || artForActivity("workout"));
-                  return art
-                    ? <img src={art} alt="" style={{width:38,height:38,objectFit:"contain",flexShrink:0}} />
-                    : <div style={{width:38,height:38,borderRadius:11,background:tierInner.iconBg,border:`1px solid ${tierInner.iconBorder}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:19,flexShrink:0}}>💪</div>;
-                })()}
-                <div style={{flex:1,minWidth:0,fontWeight:800,fontSize:16,color:C.text}}>{(()=>{
-                    const cardioList = ((workout as any).cardio || []) as any[];
-                    const exList = workout.exercises || [];
-                    const parts: string[] = [];
-                    const cardioByType: Record<string,{dist:number;dur:number}> = {};
-                    cardioList.forEach((c:any)=>{
-                      const t = cardioLabel(c);
-                      if(!cardioByType[t]) cardioByType[t]={dist:0,dur:0};
-                      cardioByType[t].dist += parseFloat(String(c.distance))||0;
-                      cardioByType[t].dur  += parseFloat(String(c.duration))||0;
-                    });
-                    Object.entries(cardioByType).forEach(([label,{dist,dur}])=>{
-                      if(dist>0) parts.push(`${dist.toFixed(2)} mi ${label}`);
-                      else if(dur>0) parts.push(`${dur} min ${label}`);
-                      else parts.push(label);
-                    });
-                    if(exList.length>0) parts.push(workout.type||'Workout');
-                    return parts.length>0 ? parts.join(' & ') : (workout.type||'Workout');
-                  })()}{(workout as any).source && <div style={{fontSize:11,fontWeight:700,color:"#F472B6",marginTop:2}}>❤️ from {(workout as any).source}</div>}</div>
+        ) : workout ? (<>{woModes.map((mode) => {
+          const workout = woFor(mode)!;
+          const woOpen = !!rowOpen[mode];
+          const setWoOpen = (f: (o: boolean) => boolean) => setRowOpen(r => ({ ...r, [mode]: f(!!r[mode]) }));
+          const look = ACT[mode];
+          const cardioList = ((workout as any).cardio || []) as any[];
+          const exList = workout.exercises || [];
+          const title = mode === "lift"
+            ? muscleTitle(exList, workout.type)
+            : (() => {
+                const parts: string[] = [];
+                const byType: Record<string,{dist:number;dur:number}> = {};
+                cardioList.forEach((c:any)=>{ const t = cardioLabel(c); if(!byType[t]) byType[t]={dist:0,dur:0}; byType[t].dist += parseFloat(String(c.distance ?? c.miles))||0; byType[t].dur += parseFloat(String(c.duration))||0; });
+                Object.entries(byType).forEach(([label,{dist,dur}])=>{ parts.push(dist>0 ? `${tidyNum(dist)} mi ${label}` : dur>0 ? `${tidyNum(dur)} min ${label}` : label); });
+                return parts.join(" & ") || "Cardio";
+              })();
+          const meta: string[] = [];
+          if (mode === "lift") {
+            const sets = exList.reduce((n:number, ex:any) => n + (Number(ex.sets) || 0), 0);
+            if (exList.length) meta.push(`${exList.length} exercise${exList.length!==1?"s":""}`);
+            if (sets) meta.push(`${sets} sets`);
+            if (woModes.length === 1 && workout.duration && workout.duration !== "—") meta.push(tidyNum(workout.duration));
+          } else {
+            const mins = cardioList.reduce((n:number,c:any)=> n + (parseFloat(String(c.duration))||0), 0);
+            const miles = cardioList.reduce((n:number,c:any)=> n + (parseFloat(String(c.distance ?? c.miles))||0), 0);
+            if (mins) meta.push(`${tidyNum(mins)} min`);
+            if (mins && miles) { const pace = mins / miles; meta.push(`${Math.floor(pace)}:${String(Math.round((pace % 1) * 60)).padStart(2,"0")} /mi`); }
+            if (cardioList.length > 1) meta.push(`${cardioList.length} sessions`);
+          }
+          if (woModes.length === 1 && workout.calories > 0) meta.push(`${workout.calories} cal`);
+          return (
+          <div key={mode} style={{borderRadius:14,overflow:"hidden",border:"1px solid #243329",marginBottom:10,background:"#18211C"}}>
+            <button onClick={()=>setWoOpen(o=>!o)} aria-expanded={woOpen} style={{width:"100%",background:"transparent",padding:"10px 8px 10px 12px",display:"flex",alignItems:"center",gap:12,border:"none",borderBottom:woOpen?"1px solid #243329":"none",cursor:"pointer",textAlign:"left"}}>
+              <div style={{width:40,height:40,borderRadius:12,background:look.bg,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{lineIcon(look.icon, look.c, 20)}</div>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontWeight:800,fontSize:15,color:C.text,overflowWrap:"anywhere"}}>{title}</div>
+                {meta.length > 0 && <div style={{fontSize:12,color:"#9DB0A6",marginTop:2}}>{meta.join(" · ")}</div>}
+                {(workout as any).source && <div style={{fontSize:11,fontWeight:700,color:"#F472B6",marginTop:2}}>❤️ from {(workout as any).source}</div>}
               </div>
-              <div style={{display:"flex",alignItems:"center",gap:10,width:"100%"}}>
-                <div style={{flex:1,minWidth:0,fontSize:12,color:C.sub,display:"flex",gap:10,flexWrap:"wrap"}}>
-                  {workout.duration&&workout.duration!=='—'&&<span>⏱ {tidyNum(workout.duration)}</span>}
-                  {workout.calories>0&&<span>🔥 {workout.calories} cal</span>}
-                  {workout.exercises&&workout.exercises.length>0&&<span>💪 {workout.exercises.length} exercise{workout.exercises.length!==1?'s':''}</span>}
-                  {((workout as any).cardio||[]).length>0&&<span>🏃 {((workout as any).cardio||[]).length} cardio</span>}
-                </div>
-                {editable && <span onClick={e=>{e.stopPropagation();setWoBuf({...workout,cardio:(workout as any).cardio||[]});setEditWo(true);}} style={{flexShrink:0,fontSize:12,fontWeight:700,padding:"4px 12px",borderRadius:20,background:tierInner.chip,color:tierInner.chipText,border:`1px solid ${tierInner.chipBorder}`,cursor:"pointer"}}>✏️ Edit</span>}
-                <div style={{width:26,height:26,borderRadius:"50%",background:tierInner.chevBg,border:`1px solid ${tierInner.chevBorder}`,display:"flex",alignItems:"center",justifyContent:"center",transform:woOpen?"rotate(180deg)":"rotate(0deg)",transition:"transform 0.25s",flexShrink:0}}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke={C.sub} strokeWidth="2.5" style={{width:13,height:13}}><path d="M6 9l6 6 6-6"/></svg>
-                </div>
+              {editable && <span role="button" aria-label="Edit" onClick={e=>{e.stopPropagation();setWoBuf({...(woFull as Workout),cardio:(woFull as any).cardio||[]});setEditWo(true);}} style={{width:36,height:36,borderRadius:10,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,cursor:"pointer"}}>
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9DB0A6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>
+              </span>}
+              <div style={{width:28,height:36,display:"flex",alignItems:"center",justifyContent:"center",transform:woOpen?"rotate(180deg)":"rotate(0deg)",transition:"transform 0.25s",flexShrink:0}}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="#9DB0A6" strokeWidth="2.5" style={{width:15,height:15}}><path d="M6 9l6 6 6-6"/></svg>
               </div>
             </button>
-            {woOpen && <div style={{background:tierInner.body,padding:"12px 16px"}}>
+            {woOpen && <div style={{background:"transparent",padding:"12px"}}>
               {workout.notes && workout.notes.trim().length > 0 && (
                 <div style={{background:"#111811",border:"1px solid #2A3A2A",borderRadius:10,padding:"10px 12px",marginBottom:12}}>
                   <div style={{fontSize:10,fontWeight:800,color:"#9CA3AF",textTransform:"uppercase",letterSpacing:0.6,marginBottom:3}}>📝 Notes</div>
@@ -1226,7 +1268,9 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
                 // render a labeled section per workout instead of one combined
                 // exercise + cardio table. This keeps the totals header but
                 // makes each individual workout visible/distinguishable.
-                const parts: any[] = (day as any)._workoutParts || [];
+                const parts: any[] = (((day as any)._workoutParts || []) as any[])
+                  .map((p: any) => mode === "lift" ? { ...p, cardio: [] } : { ...p, exercises: [] })
+                  .filter((p: any) => (p.exercises || []).length || (p.cardio || []).length);
                 const hasMultiple = parts.length >= 2;
 
                 // Helper that renders a single workout's exercise + cardio
@@ -1427,7 +1471,8 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
               })()}
             </div>}
           </div>
-        ) : (
+          );
+        })}</>) : (
           <div style={{borderRadius:18,padding:24,textAlign:"center",background:"#111811",border:"2px solid #2A3A2A",marginBottom:20}}>
             <div style={{fontSize:34,marginBottom:8}}>😴</div>
             <div style={{fontSize:15,fontWeight:600,color:C.sub,marginBottom:12}}>No workout logged</div>
