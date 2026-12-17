@@ -136,17 +136,20 @@ export function ccMetrics(logs: any[], tz: number): Record<string, Record<string
       if (exs.length) {
         const liftMin = Math.max(0, total - cardioMin) || total || 30;
         bump(m, "lift_min", liftMin);
-        // All exercises with no weight → a bodyweight workout
-        if (exs.every((e: any) => e.bodyweight || !num(e.weight))) bump(m, "bw_min", liftMin);
+        // All exercises with no weight (or an ab/finisher circuit) → a bodyweight workout
+        if (exs.every((e: any) => e.isCircuit || e.bodyweight || !num(e.weight))) bump(m, "bw_min", liftMin);
+        else for (const e of exs) if (e.isCircuit) bump(m, "bw_min", num(e.circuitMinutes) || 10);
         for (const e of exs) {
+          if (e.isCircuit || e.timed) continue;
           const nm = String(e.name || "").toLowerCase();
           const bw = e.bodyweight || !num(e.weight);
-          const k: CMetric | null = /push[\s-]?ups?\b|pushups?\b/.test(nm) ? "pushups"
-            : /squat/.test(nm) && bw && !/barbell|hack|goblet|smith|leg press/.test(nm) ? "squats"
-            : /sit[\s-]?ups?\b|situps?\b|crunch/.test(nm) ? "situps"
+          const k: CMetric | null =
+            /push[\s-]?ups?\b|pushups?\b|press[\s-]?ups?\b/.test(nm) && !/press$|jerk|sled/.test(nm) ? "pushups"
+            : /squat/.test(nm) && bw && !/barbell|hack|goblet|smith|leg press|front/.test(nm) ? "squats"
+            : (/sit[\s-]?ups?\b|situps?\b/.test(nm) || (/crunch/.test(nm) && !/cable|machine/.test(nm))) ? "situps"
             : /lunge/.test(nm) && bw ? "lunges" : null;
           if (!k) continue;
-          const arr = Array.isArray(e.repsArr) && e.repsArr.length ? e.repsArr : Array(parseInt(String(e.sets)) || 1).fill(e.reps);
+          const arr = Array.isArray(e.repsArr) && e.repsArr.some((x: any) => num(x)) ? e.repsArr : Array(parseInt(String(e.sets)) || 1).fill(e.reps);
           bump(m, k, arr.reduce((s: number, x: any) => s + num(x), 0));
         }
       }
