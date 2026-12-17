@@ -313,7 +313,7 @@ export default function CoupleChallenge() {
           <span style={{ width: 44, height: 44, borderRadius: 12, background: G.green, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>💞</span>
           <span style={{ flex: 1, minWidth: 0 }}>
             <b style={{ display: "block", fontSize: 15 }}>{cur ? "Start a new couples challenge" : "Start a couples challenge"}</b>
-            <span style={{ display: "block", fontSize: 12.5, color: G.sub, marginTop: 2 }}>New cardio, lifting and wellness tasks every day. Your logs check them off.</span>
+            <span style={{ display: "block", fontSize: 12.5, color: G.sub, marginTop: 2 }}>New cardio, strength and wellness tasks every day. Your logs check them off.</span>
           </span>
           <span style={{ color: G.light, fontSize: 20 }}>›</span>
         </button>
@@ -336,7 +336,7 @@ function InviteCard({ c, users, busy, onRespond }: { c: any; users: Record<strin
       <div style={{ display: "flex", justifyContent: "center", margin: "12px 0" }}><Pair a={from} b={users[c.partner_id]} size={52} ring={G.card} /></div>
       <div style={{ fontSize: 14, color: G.soft }}>{nameOf(from)} wants to do a couples challenge with you.</div>
       <div style={{ background: G.bg, borderRadius: 12, padding: "8px 12px", marginTop: 12, fontSize: 13, textAlign: "left" }}>
-        {[["Length", `${c.days} days`], ["Intensity", CC_INTENSITIES.find(x => x.id === c.intensity)?.label || ""], ["Access", access.length ? access.join(", ") : "No equipment"], ["Daily tasks", "Cardio, lifting, wellness"]].map(([k, v]) => (
+        {[["Length", `${c.days} days`], ["Intensity", CC_INTENSITIES.find(x => x.id === c.intensity)?.label || ""], ["Access", access.length ? access.join(", ") : "No equipment"], ["Daily tasks", (c.access || []).includes("gym") ? "Cardio, lifting, bodyweight, wellness" : "Cardio, bodyweight, wellness"]].map(([k, v]) => (
           <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "4px 0" }}><span style={{ color: G.sub }}>{k}</span><span style={{ textAlign: "right" }}>{v}</span></div>
         ))}
       </div>

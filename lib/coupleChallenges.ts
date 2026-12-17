@@ -1,6 +1,6 @@
 // ─── Couples challenge engine ────────────────────────────────────────────────
-// Two partners, 7/14/21/30 days. Each day gets 1 cardio + 1 lifting +
-// 1 wellness task, picked from what the couple has access to and scaled to
+// Two partners, 7/14/21/30 days. Each day: 1 cardio + 1 gym lift (if gym) +
+// 1 bodyweight + 1 wellness task, picked from what the couple has access to and scaled to
 // their intensity. Picks are deterministic per (challenge, day) so both
 // partners see the same tasks without storing anything. Tasks check
 // themselves off from activity_logs.
@@ -25,13 +25,13 @@ export const CC_LENGTHS = [7, 14, 21, 30];
 
 export type CMetric =
   | "run_mi" | "walk_mi" | "hike_mi" | "trail_mi" | "bike_mi" | "swim_min" | "cardio_min" | "steps"
-  | "lift_min" | "pushups" | "squats"
+  | "lift_min" | "bw_min" | "pushups" | "squats" | "situps" | "lunges"
   | "stretch_min" | "meditation_min" | "water_oz" | "sauna_min" | "plunge_min" | "read_pages";
 export type CMetrics = Partial<Record<CMetric, number>>;
 
 /** combined: both partners' amounts add up · each: both must hit it · together: one log counts for both */
 export type Mode = "combined" | "each" | "together";
-export type Cat = "cardio" | "lifting" | "wellness";
+export type Cat = "cardio" | "lifting" | "bodyweight" | "wellness";
 type Def = {
   id: string; cat: Cat; emoji: string; needs?: AccessId; without?: AccessId; mode: Mode;
   metric: CMetric; unit: string; t: [number, number, number]; label: (n: string) => string;
@@ -54,10 +54,12 @@ const DEFS: Def[] = [
   { id: "push", cat: "lifting", emoji: "🏋️", needs: "gym", mode: "each", metric: "lift_min", unit: "min", t: [20, 30, 45], label: n => `Push day, ${n}+ min each` },
   { id: "pull", cat: "lifting", emoji: "🏋️", needs: "gym", mode: "each", metric: "lift_min", unit: "min", t: [20, 30, 45], label: n => `Pull day, ${n}+ min each` },
   { id: "full", cat: "lifting", emoji: "🔥", needs: "gym", mode: "each", metric: "lift_min", unit: "min", t: [25, 35, 50], label: n => `Full body, ${n}+ min each` },
-  // Lifting — no gym
-  { id: "bodyweight", cat: "lifting", emoji: "🤸", without: "gym", mode: "each", metric: "lift_min", unit: "min", t: [15, 25, 40], label: n => `Bodyweight workout, ${n}+ min each` },
-  { id: "pushups", cat: "lifting", emoji: "💥", mode: "combined", metric: "pushups", unit: "reps", t: [60, 120, 200], label: n => `${n} push-ups together` },
-  { id: "squats", cat: "lifting", emoji: "🦵", without: "gym", mode: "combined", metric: "squats", unit: "reps", t: [100, 180, 300], label: n => `${n} squats together` },
+  // Bodyweight — every day, for everyone
+  { id: "pushups", cat: "bodyweight", emoji: "💥", mode: "combined", metric: "pushups", unit: "reps", t: [60, 120, 200], label: n => `${n} push-ups together` },
+  { id: "squats", cat: "bodyweight", emoji: "🦵", mode: "combined", metric: "squats", unit: "reps", t: [100, 180, 300], label: n => `${n} bodyweight squats together` },
+  { id: "situps", cat: "bodyweight", emoji: "🔥", mode: "combined", metric: "situps", unit: "reps", t: [60, 120, 200], label: n => `${n} sit-ups or crunches together` },
+  { id: "lunges", cat: "bodyweight", emoji: "🚶", mode: "combined", metric: "lunges", unit: "reps", t: [60, 100, 160], label: n => `${n} lunges together` },
+  { id: "bodyweight", cat: "bodyweight", emoji: "🤸", mode: "each", metric: "bw_min", unit: "min", t: [15, 25, 40], label: n => `Bodyweight workout, ${n}+ min each` },
   // Wellness
   { id: "stretch", cat: "wellness", emoji: "🧘", mode: "together", metric: "stretch_min", unit: "min", t: [10, 15, 25], label: n => `Stretch ${n} min together` },
   { id: "meditate", cat: "wellness", emoji: "🌿", mode: "together", metric: "meditation_min", unit: "min", t: [5, 10, 15], label: n => `Meditate ${n} min together` },
@@ -84,7 +86,9 @@ export function planDays(c: { id: string; access: string[]; intensity: Intensity
   for (let day = 1; day <= upTo; day++) {
     const r = rng(hash(`${c.id}:${day}`));
     const tasks: CTask[] = [];
-    for (const cat of ["cardio", "lifting", "wellness"] as Cat[]) {
+    // Gym lifting only for couples with a gym; bodyweight every day for everyone.
+    const cats: Cat[] = acc.has("gym") ? ["cardio", "lifting", "bodyweight", "wellness"] : ["cardio", "bodyweight", "wellness"];
+    for (const cat of cats) {
       // Equipment they ticked shows up more often.
       const weighted = pool(cat).flatMap(d => (d.needs ? [d, d] : [d]));
       let options = weighted.filter(d => d.id !== last[cat]);
@@ -130,10 +134,17 @@ export function ccMetrics(logs: any[], tz: number): Record<string, Record<string
       const total = num(r.workout_duration_min) || cardioMin;
       bump(m, "cardio_min", cardioMin || (cardio.length ? total : 0));
       if (exs.length) {
-        bump(m, "lift_min", Math.max(0, total - cardioMin) || total || 30);
+        const liftMin = Math.max(0, total - cardioMin) || total || 30;
+        bump(m, "lift_min", liftMin);
+        // All exercises with no weight → a bodyweight workout
+        if (exs.every((e: any) => e.bodyweight || !num(e.weight))) bump(m, "bw_min", liftMin);
         for (const e of exs) {
           const nm = String(e.name || "").toLowerCase();
-          const k: CMetric | null = /push[\s-]?ups?\b|pushups?\b/.test(nm) ? "pushups" : /squat/.test(nm) && (e.bodyweight || !num(e.weight)) && !/barbell|hack|goblet|smith|leg press/.test(nm) ? "squats" : null;
+          const bw = e.bodyweight || !num(e.weight);
+          const k: CMetric | null = /push[\s-]?ups?\b|pushups?\b/.test(nm) ? "pushups"
+            : /squat/.test(nm) && bw && !/barbell|hack|goblet|smith|leg press/.test(nm) ? "squats"
+            : /sit[\s-]?ups?\b|situps?\b|crunch/.test(nm) ? "situps"
+            : /lunge/.test(nm) && bw ? "lunges" : null;
           if (!k) continue;
           const arr = Array.isArray(e.repsArr) && e.repsArr.length ? e.repsArr : Array(parseInt(String(e.sets)) || 1).fill(e.reps);
           bump(m, k, arr.reduce((s: number, x: any) => s + num(x), 0));
