@@ -33,7 +33,14 @@ if ! command -v node >/dev/null 2>&1; then
   brew install node
 fi
 echo "Node: $(node -v)  npm: $(npm -v)"
-npm install
+# npm install occasionally fails on Xcode Cloud (network hiccup), which leaves
+# node_modules/@capacitor/* missing and fails the archive. Retry up to 3 times.
+n=1
+until npm install --no-audit --no-fund; do
+  if [ "$n" -ge 3 ]; then echo "npm install failed 3 times"; exit 1; fi
+  echo "npm install failed (attempt $n), retrying in 20s..."
+  n=$((n+1)); sleep 20
+done
 
 # 2. Real web build + Capacitor iOS sync (writes public/, config.xml)
 # IMPORTANT: NEXT_PUBLIC_* vars are inlined into the JS bundle at build time.
