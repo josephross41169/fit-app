@@ -1680,21 +1680,22 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
             </div>
           </div>
         ) : wellness ? (
-          <div style={{borderRadius:18,overflow:"hidden",border:`1px solid ${tierInner.border}`,marginTop:16,background:tierInner.body}}>
-            <button onClick={()=>setWellOpen(o=>!o)} style={{width:"100%",background:tierInner.collapsed,padding:"13px 18px",display:"flex",flexDirection:"column",alignItems:"stretch",gap:7,border:"none",cursor:"pointer",textAlign:"left"}}>
-              <div style={{display:"flex",alignItems:"center",gap:12,width:"100%"}}>
-                <img src="/badges/self-care.webp" alt="" style={{width:32,height:32,objectFit:"contain",flexShrink:0}} />
-                <div style={{flex:1,minWidth:0,fontWeight:900,fontSize:17,color:C.text}}>Wellness</div>
+          <div style={{borderRadius:14,overflow:"hidden",border:"1px solid #243329",marginBottom:10,background:"#18211C"}}>
+            <button onClick={()=>setWellOpen(o=>!o)} aria-expanded={wellOpen} style={{width:"100%",background:"transparent",padding:"10px 8px 10px 12px",display:"flex",alignItems:"center",gap:12,border:"none",borderBottom:wellOpen?"1px solid #243329":"none",cursor:"pointer",textAlign:"left"}}>
+              <div style={{width:40,height:40,borderRadius:12,background:ACT.well.bg,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{lineIcon("leaf", ACT.well.c, 20)}</div>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontWeight:800,fontSize:15,color:C.text}}>Wellness</div>
+                <div style={{fontSize:12,color:"#9DB0A6",marginTop:2}}>{wellness.entries.map(e=>wellnessLabel(e.activity)).join(" · ")}</div>
+                {wellness.entries.length>0 && wellness.entries.every(e=>isAppleHealth(e)) && <div style={{marginTop:2,fontSize:11,fontWeight:700,color:"#F472B6"}}>❤️ {APPLE_HEALTH_LABEL}</div>}
               </div>
-              <div style={{display:"flex",alignItems:"center",gap:10,width:"100%"}}>
-                <div style={{flex:1,minWidth:0,fontSize:13,color:C.sub}}>{wellness.entries.map(e=>wellnessLabel(e.activity)).join("  ·  ")}{wellness.entries.length>0 && wellness.entries.every(e=>isAppleHealth(e)) && <span style={{display:"block",marginTop:3,fontSize:11,fontWeight:700,color:"#F472B6"}}>❤️ {APPLE_HEALTH_LABEL}</span>}</div>
-                {editable && <span onClick={e=>{e.stopPropagation();setWellBuf({...wellness});setEditWell(true);}} style={{flexShrink:0,fontSize:12,fontWeight:700,padding:"4px 12px",borderRadius:20,background:tierInner.chip,color:tierInner.chipText,border:`1px solid ${tierInner.chipBorder}`,cursor:"pointer"}}>✏️ Edit</span>}
-                <div style={{width:26,height:26,borderRadius:"50%",background:tierInner.chevBg,border:`1px solid ${tierInner.chevBorder}`,display:"flex",alignItems:"center",justifyContent:"center",transform:wellOpen?"rotate(180deg)":"rotate(0deg)",transition:"transform 0.25s",flexShrink:0}}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke={C.sub} strokeWidth="2.5" style={{width:13,height:13}}><path d="M6 9l6 6 6-6"/></svg>
-                </div>
+              {editable && <span role="button" aria-label="Edit" onClick={e=>{e.stopPropagation();setWellBuf({...wellness});setEditWell(true);}} style={{width:36,height:36,borderRadius:10,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,cursor:"pointer"}}>
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9DB0A6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>
+              </span>}
+              <div style={{width:28,height:36,display:"flex",alignItems:"center",justifyContent:"center",transform:wellOpen?"rotate(180deg)":"rotate(0deg)",transition:"transform 0.25s",flexShrink:0}}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="#9DB0A6" strokeWidth="2.5" style={{width:15,height:15}}><path d="M6 9l6 6 6-6"/></svg>
               </div>
             </button>
-            {wellOpen && <div style={{background:tierInner.body,padding:14,display:"flex",flexDirection:"column",gap:8}}>
+            {wellOpen && <div style={{background:"transparent",padding:12,display:"flex",flexDirection:"column",gap:8}}>
               {wellness.entries.map((e,i)=>{
                 // Per-activity styling — pulls emoji + accent color from
                 // WELLNESS_STYLES lookup. Falls back gracefully if the activity
