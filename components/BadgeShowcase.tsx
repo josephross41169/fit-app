@@ -1,7 +1,7 @@
 "use client";
 // The 4 badges shown on the profile's Badges box, plus the tap-to-open
 // badge detail sheet (when you earned it, totals, tier history, pinning).
-import type { CSSProperties, MouseEvent } from "react";
+import { useState, type CSSProperties, type MouseEvent } from "react";
 import { TIER_STYLES, type DisplayBadge } from "@/lib/badgeFamilies";
 import { ShinyBadge } from "./ShinyBadge";
 
@@ -94,15 +94,18 @@ function BadgeArtFill({ b }: { b: DisplayBadge }) {
 }
 
 /** Detail sheet for one badge. */
-export function BadgeDetailSheet({ badge: b, isOwn, ownerName, pinnedIds, onPin, onClose }: {
+export function BadgeDetailSheet({ badge: b, isOwn, ownerName, pinnedIds, onPin, onShare, onClose }: {
   badge: DisplayBadge;
   isOwn: boolean;
   ownerName?: string | null;
   /** badge row ids currently pinned, by slot (1-4). */
   pinnedIds: Record<number, string | undefined>;
   onPin: (slot: number | null) => void;
+  /** Share this badge with followers. Resolves to an error message, or null on success. */
+  onShare?: () => Promise<string | null>;
   onClose: () => void;
 }) {
+  const [shareState, setShareState] = useState<"idle" | "busy" | "done" | string>("idle");
   const who = isOwn ? "You" : (ownerName || "They");
   const tierStyle = b.renderType === "progression" ? TIER_STYLES[b.tier ?? 1] : null;
   const isLbs = (b.progressLabel || "").includes("lbs");
@@ -183,6 +186,20 @@ export function BadgeDetailSheet({ badge: b, isOwn, ownerName, pinnedIds, onPin,
               </div>
             ))}
           </div>
+        )}
+
+        {/* Share with followers */}
+        {isOwn && onShare && b.badge_row_id && (
+          <button
+            disabled={shareState === "busy" || shareState === "done"}
+            onClick={async () => { setShareState("busy"); const err = await onShare(); setShareState(err ? err : "done"); }}
+            style={{ marginTop: 16, width: "100%", padding: "13px 0", borderRadius: 14, border: "none", cursor: shareState === "done" ? "default" : "pointer",
+              background: shareState === "done" ? "#1B231E" : "linear-gradient(135deg,#1F5F3F,#4A9D6E)", color: shareState === "done" ? "#7FBF98" : "#fff", fontWeight: 900, fontSize: 14 }}>
+            {shareState === "busy" ? "Sharing…" : shareState === "done" ? "✓ Shared to your followers" : "📣 Share to followers"}
+          </button>
+        )}
+        {isOwn && onShare && !["idle", "busy", "done"].includes(shareState) && (
+          <div style={{ marginTop: 6, fontSize: 12, color: "#F5A623", textAlign: "center" }}>{shareState}</div>
         )}
 
         {/* Pin to profile */}

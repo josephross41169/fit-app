@@ -1585,6 +1585,23 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  // ── AI Plan hand-off (FIT-83) ─────────────────────────────────────────
+  // "Use this workout → Log it" on the AI Plan page stashes that day here.
+  // Open the workout form with exactly those exercises, ready to edit.
+  useEffect(() => {
+    let raw: string | null = null;
+    try { raw = sessionStorage.getItem("__ai_plan_day"); } catch { return; }
+    if (!raw) return;
+    try { sessionStorage.removeItem("__ai_plan_day"); } catch {}
+    let day: any = null;
+    try { day = JSON.parse(raw); } catch { return; }
+    if (!day || !Array.isArray(day.exercises)) return;
+    importPlanDay(day);
+    setMainMode('log'); setLogTab('workout'); setFunnel('form'); setWoSection('lifting');
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Load the user's saved supplement favorites (and re-load after saving one).
   useEffect(() => {
     if (!user) return;

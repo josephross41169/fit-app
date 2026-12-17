@@ -1,4 +1,5 @@
 "use client";
+import { tidyNum } from "@/lib/fmtNum";
 import { fmtTimedSec } from "@/lib/timedFormat";
 import { useState, useRef, useEffect, useMemo, useCallback, memo, Fragment } from "react";
 import { useFeedEvents, placeEvents, FeedEventCard } from "@/components/FeedEvents";
@@ -719,7 +720,7 @@ function SideWorkout({ workout }: { workout: NonNullable<Post["workout"]> }) {
               {(workout as any).source && <span style={{ fontSize:10, fontWeight:800, background:"rgba(0,0,0,0.25)", color:"#fff", borderRadius:99, padding:"2px 8px", flexShrink:0, whiteSpace:"nowrap" }}>❤️ from {(workout as any).source}</span>}
             </div>
             <div style={{ fontSize:11,color:"rgba(255,255,255,0.8)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis" }}>
-              {workout.duration}{workout.calories > 0 ? ` · ${workout.calories} cal` : ''}
+              {tidyNum(workout.duration)}{workout.calories > 0 ? ` · ${tidyNum(workout.calories)} cal` : ''}
               {totalSets > 0 && ` · ${totalSets} sets`}
               {totalVol > 0 && ` · ${totalVol >= 1000 ? `${(totalVol/1000).toFixed(1)}k` : totalVol.toFixed(0)} lbs`}
             </div>
@@ -965,7 +966,7 @@ function SideWellness({ wellness }: { wellness: NonNullable<Post["wellness"]> })
               <div key={i} style={{ display:"flex", alignItems:"center", gap:5, fontSize:11, padding:"4px 9px", borderRadius:99, background:`${s.accent}22`, border:`1px solid ${s.accent}55` }}>
                 <span style={{ fontSize:12 }}>{s.emoji}</span>
                 <span style={{ fontWeight:700, color:"#E2E8F0" }}>{wellnessLabel(e.activity)}</span>
-                {e.duration ? <span style={{ color:s.accent, fontWeight:800 }}>· {e.duration}m</span> : null}
+                {e.duration ? <span style={{ color:s.accent, fontWeight:800 }}>· {tidyNum(e.duration)}m</span> : null}
               </div>
             );
           })}
@@ -990,7 +991,7 @@ function SideWellness({ wellness }: { wellness: NonNullable<Post["wellness"]> })
             const timeStr = e.loggedAt && !fromHealth ? (() => {
               try { return new Date(e.loggedAt!).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); } catch { return ""; }
             })() : "";
-            const dur = e.duration ? `${e.duration} min` : null;
+            const dur = e.duration ? `${tidyNum(e.duration)} min` : null;
             return (
               <div key={i} style={{ background:"#1B231E", borderRadius:12, padding:"10px 13px", display:"flex", alignItems:"center", gap:11, border:`1.5px solid ${C.darkBorder}`, borderLeft:`4px solid ${accent}` }}>
                 <div style={{ width:38, height:38, borderRadius:11, background:`${accent}22`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:18, flexShrink:0, border:`1.5px solid ${accent}55` }}>{emoji}</div>

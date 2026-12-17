@@ -1,4 +1,5 @@
 "use client";
+import { tidyNum } from "@/lib/fmtNum";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -1501,8 +1502,8 @@ export default function StatsPage(){
                     <div>
                       <div style={{fontWeight:700,fontSize:14,color:C.text}}>{c.type||"Cardio"}</div>
                       <div style={{fontSize:12,color:C.sub,marginTop:2,display:"flex",gap:10}}>
-                        {c.duration&&<span>⏱ {c.duration} min</span>}
-                        {c.distance&&<span>📏 {c.distance} mi</span>}
+                        {c.duration&&<span>⏱ {tidyNum(c.duration)} min</span>}
+                        {c.distance&&<span>📏 {tidyNum(c.distance)} mi</span>}
                       </div>
                     </div>
                     <div style={{fontSize:24}}>🏃</div>
@@ -1796,7 +1797,7 @@ export default function StatsPage(){
                             <div key={j} style={{display:"flex",justifyContent:"space-between",padding:"5px 8px",background:C.bg,borderRadius:7}}>
                               <span style={{fontSize:12,color:C.subLight}}>{normalizeCardio(c.type||"Cardio")}</span>
                               <span style={{fontSize:12,fontWeight:700,color:C.cyan}}>
-                                {c.distance?`${c.distance} mi`:""}{c.distance&&c.duration?" · ":""}{c.duration?`${c.duration} min`:""}
+                                {c.distance?`${tidyNum(c.distance)} mi`:""}{c.distance&&c.duration?" · ":""}{c.duration?`${tidyNum(c.duration)} min`:""}
                               </span>
                             </div>
                           ))}

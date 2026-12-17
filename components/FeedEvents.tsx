@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 export type FeedEvent = {
-  id: string; user_id: string; kind: "goal" | "challenge";
+  id: string; user_id: string; kind: "goal" | "challenge" | "badge";
   title: string; emoji: string | null; detail: string | null; photo: string | null;
   created_at: string;
   users?: { id: string; username: string; full_name: string | null; avatar_url: string | null } | null;
@@ -28,6 +28,15 @@ export async function announceGoal(goalId: string) {
   try {
     await fetch("/api/db", { method: "POST", headers: await authHeaders(), body: JSON.stringify({ action: "feed_event_goal", payload: { goalId } }) });
   } catch {}
+}
+
+/** Share an earned badge with your followers. Returns an error message, or null. */
+export async function shareBadge(p: { badgeRowId: string; title: string; emoji?: string; detail?: string; image?: string | null }): Promise<string | null> {
+  try {
+    const res = await fetch("/api/db", { method: "POST", headers: await authHeaders(), body: JSON.stringify({ action: "feed_event_badge", payload: p }) });
+    const json = await res.json().catch(() => ({}));
+    return res.ok && json.ok ? null : (json.error || "Couldn't share right now.");
+  } catch { return "Couldn't share right now."; }
 }
 
 /** Recent goal/challenge starts from people you follow (and you). */
@@ -79,7 +88,7 @@ export function FeedEventCard({ ev }: { ev: FeedEvent }) {
   const u = ev.users;
   const name = u?.full_name || u?.username || "Someone";
   const initials = name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase();
-  const verb = ev.kind === "challenge" ? "started a challenge" : "set a new goal";
+  const verb = ev.kind === "challenge" ? "started a challenge" : ev.kind === "badge" ? "earned a badge" : "set a new goal";
   return (
     <div style={{ background: "#161D19", border: "1.5px solid #1E3D34", borderRadius: 20, overflow: "hidden", marginBottom: 16 }}>
       <div onClick={() => u?.username && router.push(`/profile/${u.username}`)} role="button"
@@ -100,6 +109,14 @@ export function FeedEventCard({ ev }: { ev: FeedEvent }) {
             <div style={{ fontWeight: 900, fontSize: 22, textShadow: "0 1px 8px rgba(0,0,0,.6)" }}>{ev.emoji ? `${ev.emoji} ` : ""}{ev.title}</div>
             {ev.detail && <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.9, marginTop: 2 }}>{ev.detail}</div>}
           </div>
+        </div>
+      ) : ev.kind === "badge" ? (
+        <div style={{ margin: "0 14px 14px", padding: "18px 16px", borderRadius: 14, background: "radial-gradient(circle at 50% 0%, rgba(245,166,35,.22), rgba(31,95,63,.18) 60%, rgba(14,19,17,0) 100%)", border: "1px solid rgba(245,166,35,.35)", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 8 }}>
+          {ev.photo
+            ? <img src={ev.photo} alt="" loading="lazy" decoding="async" style={{ width: 96, height: 96, borderRadius: "50%", objectFit: "cover", border: "3px solid rgba(245,166,35,.6)" }} />
+            : <div style={{ fontSize: 54, lineHeight: 1 }}>{ev.emoji || "🏅"}</div>}
+          <div style={{ fontWeight: 900, fontSize: 18, color: "#F5A623" }}>{ev.title}</div>
+          {ev.detail && <div style={{ fontSize: 13, color: "#C9D6CF", fontWeight: 600 }}>{ev.detail}</div>}
         </div>
       ) : (
         <div style={{ margin: "0 14px 14px", padding: "14px 16px", borderRadius: 14, background: "linear-gradient(135deg, rgba(31,95,63,.35), rgba(74,157,110,.12))", border: "1px solid #1E3D34", display: "flex", alignItems: "center", gap: 12 }}>

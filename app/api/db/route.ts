@@ -3871,6 +3871,26 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    // Share an earned badge with followers (FIT-86). Only your own, earned badge.
+    if (action === 'feed_event_badge') {
+      const cid = await callerId(req);
+      if (!cid) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+      const rowId = String(payload?.badgeRowId || '');
+      const { data: row } = await admin.from('badges').select('id, badge_id').eq('id', rowId).eq('user_id', cid).maybeSingle();
+      if (!row) return NextResponse.json({ error: "You haven't earned this badge yet." }, { status: 400 });
+      const { data: dup } = await admin.from('feed_events').select('id').eq('user_id', cid).eq('kind', 'badge').eq('ref_id', row.id).limit(1).maybeSingle();
+      if (dup) return NextResponse.json({ ok: true, already: true });
+      const clip = (v: any, n: number) => (typeof v === 'string' ? v.slice(0, n) : null);
+      const img = typeof payload?.image === 'string' && payload.image.startsWith('/badges/') ? payload.image : null;
+      const { error } = await admin.from('feed_events').insert({
+        user_id: cid, kind: 'badge', ref_id: row.id,
+        title: clip(payload?.title, 80) || 'New badge', emoji: clip(payload?.emoji, 8) || '🏅',
+        detail: clip(payload?.detail, 140), photo: img,
+      });
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ ok: true });
+    }
+
     // ── Solo challenges (Goals tab): solo_challenges / solo_challenge_checkins ──
     // 75 Hard & friends, done on your own. Same daily-checklist engine as group
     // challenges: tasks tick themselves from activity_logs; manual ones by tap.

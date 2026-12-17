@@ -75,14 +75,20 @@ export default function GroupHistory({ groupId, pastGoals, metricMeta, onClose }
       label: c.kind === "points" ? (c.preset === "100_mile_month" ? `${round(r.score)} mi` : `${r.score} pts`) : c.strict ? `${r.streak} day streak` : `${r.completedDays}/${c.days} days`,
     }));
     const winner = rows[0];
+    // A challenge counts as completed when at least one member finished it.
+    const board = c.board || [];
+    const finished = c.kind === "points"
+      ? (c.preset === "100_mile_month" ? board.some((r: any) => (r.score || 0) >= 100) : board.some((r: any) => (r.score || 0) > 0))
+      : board.some((r: any) => c.strict ? (r.streak || 0) >= c.days : (r.completedDays || 0) >= c.days);
     return {
       kind: "challenge", id: c.id, title: c.name, icon: c.emoji || "🏆", subtitle: `${c.days} days · Group challenge`,
-      start: c.start_date, end: c.endDate, showTime: false, achieved: null,
+      start: c.start_date, end: c.endDate, showTime: false, achieved: finished,
       resultText: winner && winner.value > 0 ? `🏆 ${winner.name} won · ${winner.label}` : `${rows.length} took part`,
       total: null, target: null, unit: "", rows, userIds: rows.map(r => r.userId), mediaChallengeId: null,
     };
   });
-  const all = [...goalItems, ...chItems].sort((a, b) => String(b.end).localeCompare(String(a.end)));
+  // Only completed goals/challenges are shown (missed ones are hidden).
+  const all = [...goalItems, ...chItems].filter(i => i.achieved === true || (i.achieved === null && i.rows.length > 0)).sort((a, b) => String(b.end).localeCompare(String(a.end)));
   const shown = all.filter(i => filter === "all" || i.kind === filter);
   const chip = (on: boolean): React.CSSProperties => ({ fontSize: 13, padding: "6px 14px", borderRadius: 99, border: `1.5px solid ${on ? G.accent : G.border}`, background: on ? G.green : "transparent", color: on ? "#fff" : G.soft, cursor: "pointer", whiteSpace: "nowrap" });
 
@@ -114,7 +120,7 @@ export default function GroupHistory({ groupId, pastGoals, metricMeta, onClose }
                       <div style={{ fontWeight: 900, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i.title}</div>
                       <div style={{ fontSize: 12, color: G.sub }}>{fmtD(i.start, false)} – {fmtD(i.end, false)} · {i.kind === "goal" ? "Goal" : "Challenge"}</div>
                     </div>
-                    {i.achieved != null && <span style={{ fontSize: 11, fontWeight: 800, padding: "3px 9px", borderRadius: 99, background: i.achieved ? "rgba(74,157,110,.18)" : "rgba(245,166,35,.14)", color: i.achieved ? G.light : G.gold, whiteSpace: "nowrap" }}>{i.achieved ? "Reached ✓" : "Missed"}</span>}
+                    {i.achieved != null && <span style={{ fontSize: 11, fontWeight: 800, padding: "3px 9px", borderRadius: 99, background: i.achieved ? "rgba(74,157,110,.18)" : "rgba(245,166,35,.14)", color: i.achieved ? G.light : G.gold, whiteSpace: "nowrap" }}>{i.achieved ? (i.kind === "challenge" ? "Completed ✓" : "Reached ✓") : "Missed"}</span>}
                     <span style={{ color: G.sub, fontSize: 18 }}>›</span>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
@@ -158,7 +164,7 @@ function Detail({ item, groupId }: { item: Item; groupId: string }) {
           ))}
         </div>
         <div style={{ marginTop: 8, background: item.achieved === false ? "rgba(245,166,35,.18)" : "rgba(255,255,255,.14)", borderRadius: 10, padding: 8, textAlign: "center", fontSize: 13, fontWeight: 800, color: item.achieved === false ? "#FFD27A" : "#fff" }}>
-          {item.achieved === true ? `🏁 Goal reached · ${item.resultText}` : item.achieved === false ? `Goal missed · ${item.resultText}` : item.resultText}
+          {item.achieved === true ? (item.kind === "challenge" ? `🏁 Completed · ${item.resultText}` : `🏁 Goal reached · ${item.resultText}`) : item.achieved === false ? `Goal missed · ${item.resultText}` : item.resultText}
         </div>
         {item.target ? (
           <div style={{ height: 7, background: "rgba(0,0,0,.25)", borderRadius: 99, overflow: "hidden", marginTop: 8 }}>

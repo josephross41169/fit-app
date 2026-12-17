@@ -1,4 +1,5 @@
 "use client";
+import { tidyNum } from "@/lib/fmtNum";
 import { useState } from "react";
 
 interface Exercise {
@@ -73,7 +74,7 @@ export default function WorkoutCard({
           <div className="text-right">
             <div className="flex gap-3">
               <div className="text-center">
-                <p className="text-white font-bold text-sm">{content.duration}</p>
+                <p className="text-white font-bold text-sm">{tidyNum(content.duration)}</p>
                 <p className="text-orange-100 text-xs">Duration</p>
               </div>
               <div className="text-center">

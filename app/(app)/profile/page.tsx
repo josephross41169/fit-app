@@ -1,4 +1,5 @@
 "use client";
+import { tidyNum } from "@/lib/fmtNum";
 import ShareCardSheet from "@/components/ShareCardSheet";
 import ShareMonthSheet from "@/components/ShareMonthSheet";
 import { fmtTimedSec } from "@/lib/timedFormat";
@@ -12,6 +13,7 @@ import { compressImage } from "@/lib/compressImage";
 import { BADGES, isManualBadge, findManualBadgeFamily, getTierForCount, countEarlyNight } from "@/lib/badges";
 import { BadgeTile } from "@/components/BadgeTile";
 import { BadgeShowcase, BadgeDetailSheet } from "@/components/BadgeShowcase";
+import { shareBadge } from "@/components/FeedEvents";
 import FollowButton from "@/components/FollowButton";
 import { artForActivity } from "@/lib/badgeArt";
 import { wellnessLabel, autoWellnessStyle, isAppleHealth, APPLE_HEALTH_LABEL } from "@/lib/wellnessLabels";
@@ -21,7 +23,7 @@ import { prettyWorkoutType, workoutSource } from "@/lib/workoutSource";
 import { HighlightsStrip, isVideoUrl } from "@/components/GroupHighlights";
 import HighlightAlbums from "@/components/HighlightAlbums";
 import TemplateGallery from "@/components/TemplateGallery";
-import { groupBadgesIntoFamilies, TIER_STYLES, type DisplayBadge, type EarnedBadge, type BadgeCounters } from "@/lib/badgeFamilies";
+import { groupBadgesIntoFamilies, BADGE_FAMILIES, TIER_STYLES, type DisplayBadge, type EarnedBadge, type BadgeCounters } from "@/lib/badgeFamilies";
 import { getAllUserRivalryBadges, type RivalryBadgeWithContext } from "@/lib/rivalries";
 import WeightTracker from "@/components/WeightTracker";
 // Lazy-load WorkoutProgressGraphs — it's a chart-heavy component that lives
@@ -431,8 +433,8 @@ function MonthCard({ mDays, makeCard }: { mDays: any[]; makeCard: (d:any)=>React
 }
 
 // ── Day Card ──────────────────────────────────────────────────────────────────
-type DayCardProps = { day: typeof DAYS[0]; workoutLogId?: string | null; nutritionLogIds?: string[]; wellnessLogIds?: string[]; onDelete?: ()=>void; onLogSaved?: ()=>void; earnedBadges?: string[]; userLevel?: number; editable?: boolean; owner?: { name: string; username?: string; avatarUrl?: string | null }; sleep?: SleepNight | null };
-function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, onLogSaved, earnedBadges = [], userLevel = 1, editable = true, owner, sleep}:DayCardProps) {
+type DayCardProps = { day: typeof DAYS[0]; workoutLogId?: string | null; nutritionLogIds?: string[]; wellnessLogIds?: string[]; onDelete?: ()=>void; onLogSaved?: ()=>void; earnedBadges?: string[]; userLevel?: number; editable?: boolean; owner?: { name: string; username?: string; avatarUrl?: string | null }; sleep?: SleepNight | null; onBadgeClick?: (badgeId: string) => void };
+function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, onLogSaved, earnedBadges = [], userLevel = 1, editable = true, owner, sleep, onBadgeClick}:DayCardProps) {
   // "Share your day" screen (components/ShareCardSheet.tsx).
   const [shareOpen, setShareOpen] = useState(false);
   const { user } = useAuth();
@@ -1201,7 +1203,7 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
               </div>
               <div style={{display:"flex",alignItems:"center",gap:10,width:"100%"}}>
                 <div style={{flex:1,minWidth:0,fontSize:12,color:C.sub,display:"flex",gap:10,flexWrap:"wrap"}}>
-                  {workout.duration&&workout.duration!=='—'&&<span>⏱ {workout.duration}</span>}
+                  {workout.duration&&workout.duration!=='—'&&<span>⏱ {tidyNum(workout.duration)}</span>}
                   {workout.calories>0&&<span>🔥 {workout.calories} cal</span>}
                   {workout.exercises&&workout.exercises.length>0&&<span>💪 {workout.exercises.length} exercise{workout.exercises.length!==1?'s':''}</span>}
                   {((workout as any).cardio||[]).length>0&&<span>🏃 {((workout as any).cardio||[]).length} cardio</span>}
@@ -1410,7 +1412,7 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
                           </div>
                           <div style={{ display: 'flex', gap: 10, fontSize: 12, color: C.sub, flexWrap: 'wrap' }}>
                             {timeStr && <span>🕐 {timeStr}</span>}
-                            {p.duration && p.duration !== '—' && <span>⏱ {p.duration}</span>}
+                            {p.duration && p.duration !== '—' && <span>⏱ {tidyNum(p.duration)}</span>}
                             {p.calories > 0 && <span>🔥 {p.calories} cal</span>}
                           </div>
                         </div>
@@ -1733,10 +1735,11 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
                 const badge = BADGES.find(b => b.id === badgeId);
                 if (!badge) return null;
                 return (
-                  <div key={badgeId} style={{ display:"flex", alignItems:"center", gap:6, background:"rgba(245,166,35,0.12)", border:"1.5px solid rgba(245,166,35,0.35)", borderRadius:99, padding:"5px 12px" }}>
+                  <button key={badgeId} type="button" onClick={() => onBadgeClick?.(badgeId)} title={badge.desc} style={{ display:"flex", alignItems:"center", gap:6, background:"rgba(245,166,35,0.12)", border:"1.5px solid rgba(245,166,35,0.35)", borderRadius:99, padding:"5px 12px", cursor: onBadgeClick ? "pointer" : "default", fontFamily:"inherit" }}>
                     <BadgeIcon id={badge.id} emoji={badge.emoji} size={14} />
                     <span style={{ fontSize:12, fontWeight:700, color:"#F5A623" }}>{badge.label}</span>
-                  </div>
+                    {onBadgeClick && <span style={{ fontSize:11, color:"rgba(245,166,35,0.7)" }}>›</span>}
+                  </button>
                 );
               })}
               {earnedBadges.length > 3 && (
@@ -4069,6 +4072,7 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                 (rows.length ? rows : [{ id: b.badge_row_id } as any]).forEach(r => setPin(r.id, null));
               } else setPin(b.badge_row_id, slot);
             }}
+            onShare={() => shareBadge({ badgeRowId: b.badge_row_id!, title: b.label, emoji: b.emoji, detail: b.desc, image: b.image || null })}
             onClose={() => setBadgeDetailKey(null)} />
         );
       })()}
@@ -5638,6 +5642,12 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                       key={day.id}
                       day={day as any}
                       editable={isOwn}
+                      onBadgeClick={(badgeId: string) => {
+                        const fams = groupBadgesIntoFamilies(earnedBadges, badgeCounters);
+                        const fam = BADGE_FAMILIES.find(F => F.members.includes(badgeId));
+                        const f = fams.find(x => x.key === badgeId || x.key === `orphan-${badgeId}` || x.key.startsWith(`${badgeId}-`) || x.history?.some(h => h.id === badgeId) || (!!fam && x.key === fam.key));
+                        if (f) setBadgeDetailKey(f.key);
+                      }}
                       workoutLogId={(day as any)._workoutLogId}
                       nutritionLogIds={(day as any)._nutritionLogIds}
                       // wellnessLogIds was previously missing here, which forced

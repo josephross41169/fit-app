@@ -17,6 +17,7 @@
 // Satori constraints: flexbox only; remote images are inlined as data URIs.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { tidyNum } from "@/lib/fmtNum";
 import { ImageResponse } from "next/og";
 import { NextRequest } from "next/server";
 import type { ShareCardV2 } from "@/lib/shareCard";
@@ -102,7 +103,7 @@ function fromLegacy(d: any): ShareCardV2 {
              ...(d?.wellness?.photoUrls || []).slice(0, 1).map((url: string) => ({ url, label: "🧘 Wellness" }))],
     lifting: ex.length ? { meta: d?.workout?.duration && d.workout.duration !== "—" ? d.workout.duration : "", rows: ex.map((e: any) => ({ name: e.name, detail: e.sets ? `${e.sets} × ${e.reps || "—"}` : "" })) } : null,
     cardio: cardio.length ? { meta: "", rows: cardio.map((c: any) => ({ name: c.type || "Cardio", detail: [c.distance, c.duration].filter((x: any) => x && x !== "—").join(" · ") })) } : null,
-    wellness: well.length ? { meta: "", items: well.map((e: any) => ({ emoji: e.emoji || "🌿", name: e.activity || "Wellness", detail: e.duration ? `${e.duration} min` : "" })) } : null,
+    wellness: well.length ? { meta: "", items: well.map((e: any) => ({ emoji: e.emoji || "🌿", name: e.activity || "Wellness", detail: e.duration ? `${tidyNum(e.duration)} min` : "" })) } : null,
     badges: [], badgeNote: "",
   };
 }

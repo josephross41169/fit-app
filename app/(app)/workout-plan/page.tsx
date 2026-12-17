@@ -4,6 +4,7 @@ import { generatePlan, swapExercise, levelForExperience, Goal, Level, Sex, Injur
 import { Equipment, EQUIPMENT_TYPES } from "@/lib/exercises";
 import { getExerciseImage } from "@/lib/exerciseImages";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 
@@ -243,6 +244,14 @@ function ExerciseRow({ ex, idx, onRecycle }: { ex: PlannedExercise; idx: number;
 
 function DayCard({ day, isRest, extra, onRecycleExercise }: { day?: TrainingDay; isRest: boolean; dayNum: number; extra?: ExtraSession; onRecycleExercise?: (exIdx: number) => void }) {
   const [expanded, setExpanded] = useState(false);
+  const router = useRouter();
+  // FIT-83: confirm this day → open Post Workout with exactly these exercises,
+  // ready to edit (add/remove exercises, change sets, reps and weights).
+  const logThisDay = () => {
+    if (!day) return;
+    try { sessionStorage.setItem("__ai_plan_day", JSON.stringify(day)); } catch {}
+    router.push("/post?fromPlan=1");
+  };
   if ((isRest || !day) && extra) {
     return (
       <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: "14px 16px", display: "flex", gap: 12, alignItems: "center" }}>
@@ -307,6 +316,13 @@ function DayCard({ day, isRest, extra, onRecycleExercise }: { day?: TrainingDay;
                 <div style={{ fontSize: 12, color: C.text, lineHeight: 1.45 }}>{day.finisher}</div>
               </div>
             )}
+            <button onClick={logThisDay} style={{
+              width: "100%", marginTop: 10, padding: "12px", borderRadius: 12, border: "none", cursor: "pointer",
+              background: "linear-gradient(135deg,#1F5F3F,#4A9D6E)", color: "#fff", fontSize: 14, fontWeight: 800,
+            }}>
+              ✓ Use this workout → Log it
+            </button>
+            <div style={{ fontSize: 11, color: C.sub, textAlign: "center", marginTop: 6 }}>Opens Post Workout with these exercises. Add, remove or change sets and weights there.</div>
           </div>
         </div>
       )}
