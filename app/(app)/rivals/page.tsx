@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import CouplesPanel from "@/components/CouplesPanel";
+import CoupleChallenge from "@/components/CoupleChallenge";
 import PromptsCard from "@/components/PromptsCard";
 import { RIVAL_PROMPTS } from "@/lib/rivalPrompts";
 import { supabase } from "@/lib/supabase";
@@ -2421,6 +2422,13 @@ export default function RivalsPage() {
   // Workout Buddy (cooperative 2-week shared challenge). Same matchmaking
   // skeleton but the buddy outcome is win-together rather than head-to-head.
   const [pageTab, setPageTab] = useState<"rivals" | "buddy" | "couples">("rivals");
+  // Deep link: /rivals?tab=couples (couples challenge notifications)
+  useEffect(() => {
+    try {
+      const t = new URLSearchParams(window.location.search).get("tab");
+      if (t === "couples" || t === "buddy") setPageTab(t);
+    } catch {}
+  }, []);
 
   // Load initial state: do I have an active rivalry? Am I already queued?
   //
@@ -2727,7 +2735,7 @@ export default function RivalsPage() {
         )}
 
         {pageTab === "couples" ? (
-          <CouplesPanel />
+          <><CoupleChallenge /><CouplesPanel /></>
         ) : pageTab === "buddy" ? (
           <BuddyPanel userId={user.id} />
         ) : (<>

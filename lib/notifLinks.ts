@@ -46,6 +46,8 @@ export async function notifHref(n: any, myId?: string | null): Promise<string | 
         return "/challenges";
       case "rivalry_matched":
         return "/rivals";
+      case "couple_challenge":
+        return "/rivals?tab=couples";
       case "buddy_matched":
         return "/connect";
       default:

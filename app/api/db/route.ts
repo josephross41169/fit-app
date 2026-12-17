@@ -8,6 +8,7 @@ import { recomputeGoalProgress, isGoalComplete, type Goal as GoalType, type Acti
 import { sendPushToUser } from '@/lib/pushServer';
 import { XP_FOR_NEXT, type Level } from '@/lib/tiers';
 import * as GCH from '@/lib/groupChallenges';
+import * as CC from '@/lib/coupleChallenges';
 
 // Mark as dynamic to avoid static collection at build time
 export const dynamic = 'force-dynamic';
@@ -3653,6 +3654,176 @@ async function handlePOST(req: NextRequest) {
     // same target) are treated as success (idempotent) so clicking report
     // twice doesn't error. The actual content stays visible until a human
     // reviews — reports just flag for moderation queue.
+    // ── Couples challenge: couple_challenges / couple_challenge_photos ──
+    // Invite a partner → they accept → starts 12 AM next day. Every day:
+    // 1 cardio + 1 lifting + 1 wellness task (lib/coupleChallenges planDays),
+    // checked off from both partners' activity_logs.
+    if (typeof action === 'string' && action.startsWith('cc_')) {
+      const cid = await callerId(req);
+      if (!cid) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+      const p = payload || {};
+      const tzIn = Number.isFinite(Number(p.tz)) ? Math.max(-840, Math.min(840, Number(p.tz))) : 0;
+      const userCols = 'id, username, full_name, avatar_url';
+      const phaseOf = (c: any) => {
+        if (c.status !== 'active' || !c.start_date) return c.status;
+        const today = GCH.todayStr(c.tz || 0);
+        if (today < c.start_date) return 'upcoming';
+        return today > CC.ccEndDate(c) ? 'ended' : 'live';
+      };
+      const notify = async (to: string, body: string, push: string, refId: string) => {
+        try {
+          await admin.from('notifications').insert({ user_id: to, from_user_id: cid, type: 'couple_challenge', reference_id: refId, body, read: false });
+          sendPushToUser(to, { title: 'Couples challenge', body: push, url: '/rivals?tab=couples', tag: `cc:${refId}` });
+        } catch { /* non-fatal */ }
+      };
+      const nameOf = async (id: string) => {
+        const { data } = await admin.from('users').select('full_name, username').eq('id', id).maybeSingle();
+        return (data as any)?.full_name || (data as any)?.username || 'Someone';
+      };
+
+      if (action === 'cc_following') {
+        const { data: f } = await admin.from('follows').select('following_id').eq('follower_id', cid).limit(1000);
+        const ids = (f || []).map((x: any) => x.following_id).filter((x: string) => x && x !== cid);
+        if (!ids.length) return NextResponse.json({ users: [] });
+        const { data: us } = await admin.from('users').select(userCols).in('id', ids);
+        return NextResponse.json({ users: (us || []).sort((a: any, b: any) => String(a.full_name || a.username).localeCompare(String(b.full_name || b.username))) });
+      }
+
+      if (action === 'cc_get') {
+        const { data: rows, error } = await admin.from('couple_challenges').select('*')
+          .or(`inviter_id.eq.${cid},partner_id.eq.${cid}`).in('status', ['invited', 'active'])
+          .order('created_at', { ascending: false }).limit(10);
+        if (error) return NextResponse.json({ error: error.message, setup_needed: true }, { status: 500 });
+        const list = (rows || []) as any[];
+        const incoming = list.filter(c => c.status === 'invited' && c.partner_id === cid);
+        const current =
+          list.find(c => c.status === 'active' && ['live', 'upcoming'].includes(phaseOf(c))) ||
+          list.find(c => c.status === 'invited' && c.inviter_id === cid) ||
+          list.find(c => c.status === 'active' && phaseOf(c) === 'ended') || null;
+        const uids = Array.from(new Set([...incoming, ...(current ? [current] : [])].flatMap(c => [c.inviter_id, c.partner_id])));
+        const { data: us } = uids.length ? await admin.from('users').select(userCols).in('id', uids) : { data: [] as any[] };
+        const users: Record<string, any> = Object.fromEntries((us || []).map((u: any) => [u.id, u]));
+        let cur: any = null;
+        if (current) {
+          const phase = phaseOf(current);
+          cur = { ...current, phase, endDate: current.start_date ? CC.ccEndDate(current) : null };
+          if (phase === 'live' || phase === 'ended') {
+            const tz = current.tz || 0;
+            const today = GCH.todayStr(tz);
+            const upTo = Math.max(0, Math.min(current.days, CC.ccDayNum(current, today)));
+            const plan = CC.planDays(current, upTo);
+            const ids: [string, string] = [current.inviter_id, current.partner_id];
+            const fromIso = new Date(GCH.addDays(current.start_date, -1) + 'T00:00:00Z').toISOString();
+            const toIso = new Date(GCH.addDays(phase === 'ended' ? cur.endDate : today, 2) + 'T00:00:00Z').toISOString();
+            const logs: any[] = [];
+            for (let off = 0; off < 10000; off += 1000) {
+              const { data: page } = await admin.from('activity_logs').select(CC.CC_LOG_COLUMNS)
+                .in('user_id', ids).gte('logged_at', fromIso).lt('logged_at', toIso)
+                .order('logged_at', { ascending: true }).range(off, off + 999);
+              if (!page?.length) break;
+              logs.push(...page);
+              if (page.length < 1000) break;
+            }
+            const met = CC.ccMetrics(logs, tz);
+            cur.today = phase === 'live' ? upTo : null;
+            cur.days_list = plan.map((tasks, i) => {
+              const date = GCH.addDays(current.start_date, i);
+              const results = CC.scoreDay(tasks, ids, met[ids[0]]?.[date] || {}, met[ids[1]]?.[date] || {});
+              return { n: i + 1, date, tasks: results, done: results.filter(r => r.done).length };
+            });
+          }
+          const { data: ph } = await admin.from('couple_challenge_photos').select('id, user_id, day_num, url, caption, created_at')
+            .eq('challenge_id', current.id).order('created_at', { ascending: true });
+          cur.photos = ph || [];
+        }
+        return NextResponse.json({ me: cid, users, incoming, current: cur });
+      }
+
+      if (action === 'cc_invite') {
+        const partnerId = String(p.partnerId || '');
+        const intensity = ['chill', 'moderate', 'intense'].includes(p.intensity) ? p.intensity : 'moderate';
+        const days = CC.CC_LENGTHS.includes(Number(p.days)) ? Number(p.days) : 14;
+        const valid = new Set(CC.CC_ACCESS.map(a => a.id));
+        const access = Array.isArray(p.access) ? p.access.filter((a: string) => valid.has(a as any)) : [];
+        if (!partnerId || partnerId === cid) return NextResponse.json({ error: 'Pick who to invite.' }, { status: 400 });
+        const { data: mine } = await admin.from('couple_challenges').select('*')
+          .or(`inviter_id.eq.${cid},partner_id.eq.${cid}`).in('status', ['invited', 'active']);
+        if ((mine || []).some((c: any) => (c.status === 'invited' && c.inviter_id === cid) || (c.status === 'active' && phaseOf(c) !== 'ended')))
+          return NextResponse.json({ error: "You're already in a couples challenge." }, { status: 400 });
+        const { data, error } = await admin.from('couple_challenges').insert({
+          inviter_id: cid, partner_id: partnerId, status: 'invited', access, intensity, days, tz: tzIn,
+        }).select().single();
+        if (error) return NextResponse.json({ error: error.message, setup_needed: true }, { status: 500 });
+        const nm = await nameOf(cid);
+        await notify(partnerId, `${nm} invited you to a ${days}-day couples challenge`, `${nm} invited you to a ${days}-day couples challenge`, data.id);
+        return NextResponse.json({ challenge: data });
+      }
+
+      const { data: c } = p.id ? await admin.from('couple_challenges').select('*').eq('id', p.id).maybeSingle() : { data: null } as any;
+      if (!c || (c.inviter_id !== cid && c.partner_id !== cid)) return NextResponse.json({ error: 'Challenge not found' }, { status: 404 });
+      const other = c.inviter_id === cid ? c.partner_id : c.inviter_id;
+
+      if (action === 'cc_respond') {
+        if (c.partner_id !== cid || c.status !== 'invited') return NextResponse.json({ error: 'This invite is no longer open.' }, { status: 400 });
+        const nm = await nameOf(cid);
+        if (!p.accept) {
+          await admin.from('couple_challenges').update({ status: 'declined' }).eq('id', c.id);
+          await notify(other, `${nm} declined your couples challenge invite`, `${nm} declined your invite`, c.id);
+          return NextResponse.json({ ok: true });
+        }
+        const { data: busy } = await admin.from('couple_challenges').select('*')
+          .or(`inviter_id.eq.${cid},partner_id.eq.${cid}`).eq('status', 'active');
+        if ((busy || []).some((x: any) => phaseOf(x) !== 'ended')) return NextResponse.json({ error: "You're already in a couples challenge." }, { status: 400 });
+        const start = GCH.addDays(GCH.todayStr(tzIn), 1);
+        const { error } = await admin.from('couple_challenges').update({ status: 'active', start_date: start, tz: tzIn, accepted_at: new Date().toISOString() }).eq('id', c.id);
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        await notify(other, `${nm} accepted your couples challenge. It starts at midnight.`, `${nm} accepted! Your challenge starts at midnight.`, c.id);
+        try {
+          const otherNm = await nameOf(other);
+          await admin.from('feed_events').insert([
+            { user_id: c.inviter_id, kind: 'challenge', ref_id: c.id, title: `Couples challenge with ${c.inviter_id === cid ? otherNm : nm}`, emoji: '💞', detail: `${c.days}-day couples challenge · starts tomorrow` },
+            { user_id: c.partner_id, kind: 'challenge', ref_id: c.id, title: `Couples challenge with ${c.partner_id === cid ? otherNm : nm}`, emoji: '💞', detail: `${c.days}-day couples challenge · starts tomorrow` },
+          ]);
+        } catch {}
+        return NextResponse.json({ ok: true, start_date: start });
+      }
+
+      if (action === 'cc_cancel') {
+        if (c.status === 'invited' && c.inviter_id !== cid) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+        await admin.from('couple_challenges').update({ status: c.status === 'invited' ? 'cancelled' : (phaseOf(c) === 'ended' ? 'done' : 'quit') }).eq('id', c.id);
+        if (c.status === 'active' && phaseOf(c) !== 'ended') {
+          const nm = await nameOf(cid);
+          await notify(other, `${nm} ended your couples challenge`, `${nm} ended your couples challenge`, c.id);
+        }
+        return NextResponse.json({ ok: true });
+      }
+
+      if (action === 'cc_photo_add') {
+        if (c.status !== 'active' || phaseOf(c) !== 'live') return NextResponse.json({ error: 'Photos can be added while the challenge is running.' }, { status: 400 });
+        const url = String(p.url || '');
+        if (!/^https:\/\//.test(url)) return NextResponse.json({ error: 'Bad photo' }, { status: 400 });
+        const dayNum = CC.ccDayNum(c, GCH.todayStr(c.tz || 0));
+        const { data, error } = await admin.from('couple_challenge_photos').insert({
+          challenge_id: c.id, user_id: cid, day_num: dayNum, url, caption: p.caption ? String(p.caption).slice(0, 200) : null,
+        }).select().single();
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ photo: data });
+      }
+
+      if (action === 'cc_photo_delete') {
+        await admin.from('couple_challenge_photos').delete().eq('id', p.photoId).eq('challenge_id', c.id).eq('user_id', cid);
+        return NextResponse.json({ ok: true });
+      }
+
+      if (action === 'cc_collage') {
+        const idsIn = Array.isArray(p.photoIds) ? p.photoIds.map(String).slice(0, 16) : [];
+        await admin.from('couple_challenges').update({ collage_photo_ids: idsIn }).eq('id', c.id);
+        return NextResponse.json({ ok: true });
+      }
+
+      return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
+    }
+
     // ── Feed events: "X started a challenge / set a goal" ──
     // Shown on the For You + Following timelines, only to people who follow
     // the user (plus the user themselves).
