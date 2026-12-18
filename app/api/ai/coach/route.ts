@@ -12,13 +12,19 @@
 //   update_day   → save edits to one day (e.g. after a coach chat)
 //   chat         → talk about today's workout; returns a reply and the
 //                  updated exercise list (skip / swap / add / adjust)
+//   assess       → weekly check-in. The plan is built ONCE for the length the
+//                  user picked (same weekly program every week). At the start of
+//                  each new week this looks at what they actually logged and
+//                  only adjusts: weights/reps, swaps for skipped or painful
+//                  exercises, meals they never log, calorie/macro targets.
+//                  Writes a short "What changed this week" note.
 //
 // Server-side only (Anthropic key in env). Every call checks the caller's
 // session, logs its cost to ai_usage_log, and has a daily cap.
 // ─────────────────────────────────────────────────────────────────────────────
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { DOW, addDays, type CoachIntake, type CoachSummary, type PlanDay } from "@/lib/aiCoach";
+import { DOW, addDays, weeksUntil, weekOfPlan, type CoachIntake, type CoachSummary, type PlanDay, type PlanChange } from "@/lib/aiCoach";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -28,7 +34,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL || "", process.e
 const MODEL = "claude-sonnet-5-5";
 
 // Daily caps per user (calls, not tokens).
-const CAPS: Record<string, number> = { coach_summary: 12, coach_day: 60, coach_chat: 80 };
+const CAPS: Record<string, number> = { coach_summary: 12, coach_day: 60, coach_chat: 80, coach_assess: 6 };
 
 const SAFETY = `You are Livelee's AI fitness and nutrition coach. Give general fitness and nutrition guidance only, never medical advice or diagnoses. Respect every injury and limitation: never program movements that load an injured area in a risky way; pick safer variations. Never go below safe intake (about 1,500 kcal for men, 1,200 kcal for women, or a 25% deficit, whichever is higher), and never push weight loss on someone who seems underweight or mentions disordered eating. Respect allergies and foods they won't eat with zero exceptions.`;
 
@@ -146,7 +152,14 @@ export async function POST(req: NextRequest) {
         admin.from("ai_plans").select("*").eq("user_id", uid).eq("status", "active").order("created_at", { ascending: false }).limit(1).maybeSingle(),
         admin.from("ai_coach_profiles").select("intake").eq("user_id", uid).maybeSingle(),
       ]);
-      return NextResponse.json({ plan: plan || null, intake: profile?.intake || null });
+      let due = false, complete = false, week = 1;
+      if (plan?.start_date && /^\d{4}-\d{2}-\d{2}$/.test(String(body.today || ""))) {
+        week = weekOfPlan(plan.start_date, body.today);
+        const total = Number(plan.weeks) || 1;
+        complete = week > total;
+        due = !complete && week > (Number(plan.week_num) || 1);
+      }
+      return NextResponse.json({ plan: plan || null, intake: profile?.intake || null, due, complete, week });
     }
 
     if (!ANTHROPIC_KEY) return NextResponse.json({ error: "The AI coach isn't set up yet." }, { status: 500 });
@@ -158,11 +171,12 @@ export async function POST(req: NextRequest) {
       if (await overCap(uid, "coach_summary")) return NextResponse.json({ error: "You've rebuilt a lot today. Try again tomorrow." }, { status: 429 });
       await admin.from("ai_coach_profiles").upsert({ user_id: uid, intake, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
       const today = new Date().toISOString().slice(0, 10);
+      const planWeeks = Math.max(1, Math.min(52, Number(intake.planWeeks) || weeksUntil(intake.eventDate) || 12));
       const system = `${SAFETY}
 
 Read the person's intake (and any photos: goal physiques, current progress, foods they love or want to make) and write a CONFIRMATION SUMMARY of how you'll coach them. Do not list specific workouts or meals yet. Reply with JSON only, exactly this shape:
 {"headline": string (one sentence, e.g. "Build muscle for June 14 with extra shoulder and arm volume"),
- "weeks": number (weeks until their event, or 12 if none; today is ${today}),
+ "weeks": ${planWeeks} (the plan length they chose; today is ${today}),
  "training": [3-5 short bullets: goal and emphasis, days × minutes and what cardio, equipment it will use, how weights progress],
  "avoid": [{"name": exercise or movement it will NOT program, "why": short reason}] (base on injuries/limitations/experience/equipment; can be empty),
  "avoidNote": one sentence naming the safer swaps it will use instead,
@@ -171,11 +185,13 @@ Read the person's intake (and any photos: goal physiques, current progress, food
  "targets": {"calories": n, "protein": g, "carbs": g, "fat": g} (daily; estimate from body stats, goal and activity — Mifflin-St Jeor style),
  "micros": [4-7 items {"name": e.g. "Fiber", "target": e.g. "35 g", "why": short}] (include their focus nutrients, plus water),
  "split": [7 items, Monday first, {"day": 0-6, "type": "lift"|"cardio"|"rest", "title": e.g. "Push", "minutes": n}] (exactly ${intake.days} lift days unless their goal is endurance, then mix in cardio days),
- "photoNotes": one sentence on what you took from their photos and notes, or "" if none}`;
+ "photoNotes": one sentence on what you took from their photos and notes, or "" if none,
+ "phases": [2-5 items covering weeks 1-${planWeeks} in order, {"name": short e.g. "Build volume", "weeks": e.g. "1-4", "focus": one short sentence}] (include a lighter recovery week every 4-6 weeks if the plan is 6+ weeks, and a peak/taper at the end if they have an event)}`;
       const { text, usage } = await claude({ system, maxTokens: 6000, content: [...photoBlocks(intake), { type: "text", text: intakeText(intake) }] });
       await logUsage(uid, "coach_summary", usage);
       const summary = parseJson(text) as CoachSummary | null;
       if (!summary?.targets || !Array.isArray(summary.split)) return NextResponse.json({ error: "The coach got confused. Try again." }, { status: 502 });
+      summary.weeks = planWeeks;
       return NextResponse.json({ summary });
     }
 
@@ -245,8 +261,10 @@ Meals must add up close to the daily targets (${slot.type === "rest" ? "slightly
       const days = body.days as PlanDay[];
       if (!Array.isArray(days) || days.length !== 7) return NextResponse.json({ error: "The plan is incomplete." }, { status: 400 });
       await admin.from("ai_plans").update({ status: "archived" }).eq("user_id", uid).eq("status", "active");
+      const sum = (body.summary || {}) as CoachSummary;
       const { data, error } = await admin.from("ai_plans").insert({
-        user_id: uid, status: "active", start_date: days[0].date, summary: body.summary || null, intake: body.intake || null, days,
+        user_id: uid, status: "active", start_date: days[0].date, summary: sum, intake: body.intake || null, days,
+        program: days, weeks: Math.max(1, Math.min(52, Number(sum.weeks) || 12)), week_num: 1, phases: sum.phases || [], changes: [],
       }).select("*").single();
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       return NextResponse.json({ plan: data });
@@ -263,6 +281,121 @@ Meals must add up close to the daily targets (${slot.type === "rest" ? "slightly
       if (Array.isArray(body.meals)) days[i] = { ...days[i], meals: body.meals.slice(0, 10) };
       await admin.from("ai_plans").update({ days }).eq("id", plan.id);
       return NextResponse.json({ ok: true, day: days[i] });
+    }
+
+    // ── assess (weekly check-in) ──────────────────────────────────────────
+    if (action === "assess") {
+      const today = String(body.today || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return NextResponse.json({ error: "Missing date." }, { status: 400 });
+      const { data: plan } = await admin.from("ai_plans").select("*").eq("user_id", uid).eq("status", "active").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (!plan?.start_date) return NextResponse.json({ error: "No active plan." }, { status: 404 });
+      const total = Number(plan.weeks) || 1;
+      const week = weekOfPlan(plan.start_date, today);
+      const from = Number(plan.week_num) || 1;
+      if (week <= from) return NextResponse.json({ plan, already: true });
+      if (week > total) {
+        await admin.from("ai_plans").update({ status: "completed" }).eq("id", plan.id);
+        return NextResponse.json({ plan: null, complete: true });
+      }
+      // Claim this week first so two open tabs don't both run it.
+      const { data: claimed } = await admin.from("ai_plans").update({ week_num: week }).eq("id", plan.id).eq("week_num", from).select("id");
+      if (!claimed?.length) {
+        const { data: fresh } = await admin.from("ai_plans").select("*").eq("id", plan.id).maybeSingle();
+        return NextResponse.json({ plan: fresh, already: true });
+      }
+      const program = (plan.program || plan.days || []) as PlanDay[];
+      const s = (plan.summary || {}) as CoachSummary;
+      const newStart = addDays(plan.start_date, (week - 1) * 7);
+      const shift = (d: PlanDay, i: number): PlanDay => ({ ...d, date: addDays(newStart, i), exercises: (d.exercises || []).map((e) => ({ ...e, status: undefined })) });
+      const fallback = async (note: string) => {
+        const days = program.map(shift);
+        const changes = [...((plan.changes || []) as PlanChange[]), { week, notes: [note], at: new Date().toISOString() }];
+        const { data: upd } = await admin.from("ai_plans").update({ days, changes }).eq("id", plan.id).select("*").single();
+        return NextResponse.json({ plan: upd });
+      };
+      if (await overCap(uid, "coach_assess")) return fallback("Same plan as last week.");
+
+      // Last week: what was planned vs. what they logged.
+      const lastStart = addDays(newStart, -7);
+      const lastDays = (plan.days || []) as PlanDay[];
+      const { data: logs } = await admin.from("activity_logs").select("log_type, logged_at, exercises, cardio, calories_total, protein_g, notes, workout_type")
+        .eq("user_id", uid).gte("logged_at", lastStart + "T00:00:00Z").lt("logged_at", newStart + "T12:00:00Z").order("logged_at");
+      const did = (logs || []).filter((l: any) => l.log_type === "workout").map((l: any) => {
+        const ex = (Array.isArray(l.exercises) ? l.exercises : []).map((e: any) => {
+          const ws = (Array.isArray(e.weights) ? e.weights : [e.weight]).filter(Boolean).join("/");
+          const rs = (Array.isArray(e.repsArr) ? e.repsArr : [e.reps]).filter(Boolean).join("/");
+          return `${e.name}: ${ws || "bw"} × ${rs}`;
+        });
+        const ca = (Array.isArray(l.cardio) ? l.cardio : []).map((c: any) => `${c.type} ${c.duration || ""}min ${c.distance || ""}`);
+        return `${String(l.logged_at).slice(0, 10)}: ${[...ex, ...ca].join("; ") || l.workout_type || "workout"}`;
+      });
+      const nut = (logs || []).filter((l: any) => l.log_type === "nutrition");
+      const nDays = new Set(nut.map((l: any) => String(l.logged_at).slice(0, 10))).size;
+      const kcal = nDays ? Math.round(nut.reduce((a: number, l: any) => a + (l.calories_total || 0), 0) / nDays) : 0;
+      const prot = nDays ? Math.round(nut.reduce((a: number, l: any) => a + (l.protein_g || 0), 0) / nDays) : 0;
+      const ate = new Set(nut.map((l: any) => String(l.notes || "")).filter((n: string) => n.startsWith("AI plan: ")).map((n: string) => n.slice(9)));
+      const { data: me } = await admin.from("users").select("body_weight_lbs").eq("id", uid).maybeSingle();
+      const phase = (s.phases || []).find((p) => { const [a, b] = String(p.weeks).split("-").map((x) => parseInt(x)); return week >= a && week <= (b || a); });
+      const plannedTxt = lastDays.map((d, i) => `Day ${i + 1} (${d.date}) ${d.type} ${d.title}: ${(d.exercises || []).map((e) => `${e.name} ${e.sets}x${e.reps}@${e.weight || "bw"}`).join(", ")}`).join("\n");
+      const mealsTxt = program.map((d, i) => `Day ${i + 1}: ${(d.meals || []).map((m) => `${m.slot}=${m.name}${ate.has(m.name) ? " (logged)" : ""}`).join(", ")}`).join("\n");
+      const system = `${SAFETY}
+You're doing the weekly check-in on a ${total}-week plan: "${s.headline || ""}". This is the start of week ${week} of ${total}${phase ? ` — phase "${phase.name}": ${phase.focus}` : ""}.
+The plan is NOT rebuilt. Keep the same weekly program and meals, and only adjust based on how last week went:
+- Progress weights/reps on lifts they completed (small jumps), hold or reduce where they missed reps.
+- Replace an exercise only if they skipped it repeatedly or it seems to cause problems; otherwise keep every exercise.
+- If they missed whole sessions, keep the program but you may trim volume slightly so it's doable.
+- Apply the current phase (e.g. a recovery week = fewer sets / lighter loads).
+- Keep meals they logged; swap meals they never logged for similar ones they're likelier to eat (same targets, foods they like). Swaps need a full recipe.
+- Nudge daily targets only if their logged intake/weight trend calls for it.
+Never program: ${(s.avoid || []).map((a) => a.name).join(", ") || "n/a"}. Never use foods: ${(s.never || []).join(", ") || "none"}.
+Reply with JSON only:
+{"changes": [2-5 short plain-English bullets for the user, e.g. "Incline press up to 75 lb — you hit all your reps"],
+ "workouts": [{"day": 1-7, "exercises": [{"name","sets","reps","weight","rest","notes"}]}] (ONLY days whose exercises changed; full list for that day),
+ "meal_swaps": [{"day": 1-7, "slot": string, "meal": {"slot","name","kcal","protein","carbs","fat","fiber","prep_min","ingredients":[],"steps":[]}}],
+ "targets": {"calories","protein","carbs","fat"} or null if unchanged}`;
+      const user = `Current daily targets: ${JSON.stringify(s.targets || {})}
+Body weight now: ${me?.body_weight_lbs || "unknown"} lb (at start: ${(plan.intake as any)?.weightLb || "unknown"} lb).
+LAST WEEK PLANNED:
+${plannedTxt}
+LAST WEEK LOGGED WORKOUTS:
+${did.join("\n") || "none logged"}
+Nutrition: logged on ${nDays} of 7 days, averaging ${kcal || "?"} kcal and ${prot || "?"} g protein on those days.
+MEALS IN THE PLAN (repeat weekly):
+${mealsTxt}`;
+      let out: any = null;
+      try {
+        const r = await claude({ system, maxTokens: 9000, content: [{ type: "text", text: user }] });
+        await logUsage(uid, "coach_assess", r.usage);
+        out = parseJson(r.text);
+      } catch {}
+      if (!out) return fallback("Same plan as last week. Your coach couldn't check in this time.");
+
+      const prog = program.map((d) => ({ ...d, exercises: [...(d.exercises || [])], meals: [...(d.meals || [])] }));
+      (Array.isArray(out.workouts) ? out.workouts : []).forEach((w: any) => {
+        const i = Number(w.day) - 1;
+        if (!prog[i] || !Array.isArray(w.exercises) || !w.exercises.length) return;
+        prog[i].exercises = w.exercises.slice(0, 10).map((e: any) => ({
+          name: String(e.name || "Exercise"), sets: Math.max(1, Math.min(10, Number(e.sets) || 3)), reps: String(e.reps || "10"),
+          weight: e.weight ? String(e.weight) : "", rest: e.rest ? String(e.rest) : "", notes: e.notes ? String(e.notes) : "",
+        }));
+      });
+      (Array.isArray(out.meal_swaps) ? out.meal_swaps : []).forEach((m: any) => {
+        const i = Number(m.day) - 1; const meal = m.meal;
+        if (!prog[i] || !meal?.name) return;
+        const j = prog[i].meals.findIndex((x) => x.slot.toLowerCase() === String(m.slot || meal.slot || "").toLowerCase());
+        const clean = {
+          slot: String(meal.slot || m.slot || "Meal"), name: String(meal.name), kcal: Math.round(Number(meal.kcal) || 0), protein: Math.round(Number(meal.protein) || 0),
+          carbs: Math.round(Number(meal.carbs) || 0), fat: Math.round(Number(meal.fat) || 0), fiber: Math.round(Number(meal.fiber) || 0), prep_min: Math.round(Number(meal.prep_min) || 0),
+          ingredients: Array.isArray(meal.ingredients) ? meal.ingredients.map(String).slice(0, 20) : [], steps: Array.isArray(meal.steps) ? meal.steps.map(String).slice(0, 10) : [],
+        };
+        if (j >= 0) prog[i].meals[j] = clean;
+      });
+      const t = out.targets;
+      const summary = t && Number(t.calories) > 0 ? { ...s, targets: { calories: Math.round(+t.calories), protein: Math.round(+t.protein), carbs: Math.round(+t.carbs), fat: Math.round(+t.fat) } } : s;
+      const notes = (Array.isArray(out.changes) ? out.changes : []).map(String).slice(0, 6);
+      const changes = [...((plan.changes || []) as PlanChange[]), { week, notes: notes.length ? notes : ["No changes needed. Keep it up."], at: new Date().toISOString() }];
+      const { data: upd } = await admin.from("ai_plans").update({ program: prog, days: prog.map(shift), summary, changes }).eq("id", plan.id).select("*").single();
+      return NextResponse.json({ plan: upd });
     }
 
     // ── chat (about a workout, before or during the session) ──────────────

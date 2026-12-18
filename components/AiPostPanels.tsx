@@ -21,8 +21,13 @@ const C = {
 let planCache: { at: number; plan: any } | null = null;
 async function getPlan(force = false) {
   if (!force && planCache && Date.now() - planCache.at < 60000) return planCache.plan;
-  const r = await coachApi("get");
-  planCache = { at: Date.now(), plan: r?.plan || null };
+  const today = localDate();
+  const r = await coachApi("get", { today });
+  let plan = r?.plan || null;
+  // New week → run the weekly check-in first so today's workout is current.
+  if (plan && r.complete) plan = null;
+  else if (plan && r.due) { const a = await coachApi("assess", { today }); plan = a?.plan || plan; }
+  planCache = { at: Date.now(), plan };
   return planCache.plan;
 }
 function todayOf(plan: any): PlanDay | null {

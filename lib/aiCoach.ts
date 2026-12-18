@@ -8,6 +8,7 @@ export interface CoachIntake {
   goal: string;                 // build_muscle | strength | fat_loss | endurance | athletic | general
   trainingFor?: string | null;  // wedding, 5k, …
   eventDate?: string | null;    // yyyy-mm-dd
+  planWeeks?: number | null;    // plan length the user picked (null = until their event)
   heightIn?: number | null;
   weightLb?: number | null;
   age?: number | null;
@@ -47,7 +48,11 @@ export interface CoachSummary {
   micros: { name: string; target: string; why?: string }[];
   split: { day: number; type: "lift" | "cardio" | "rest"; title: string; minutes: number }[]; // day 0 = Monday
   photoNotes?: string;
+  phases?: { name: string; weeks: string; focus: string }[]; // roadmap, e.g. weeks "1-4"
 }
+
+/** One weekly check-in's notes ("What changed this week"). */
+export interface PlanChange { week: number; notes: string[]; at: string }
 
 export interface PlanExercise { name: string; sets: number; reps: string; weight?: string; rest?: string; notes?: string; status?: "swapped" | "added" }
 export interface PlanMeal {
@@ -93,6 +98,19 @@ export const FOCUS_NUTRIENTS = ["Gut health / fiber", "Iron", "Vitamin D", "Calc
 export const COOKING = [{ id: "prep", label: "Meal prep once a week" }, { id: "quick", label: "Quick meals (15 min)" }, { id: "love", label: "I like to cook" }];
 export const BUDGET = [{ id: "low", label: "Under $75 / wk" }, { id: "mid", label: "$75–150 / wk" }, { id: "high", label: "$150+ / wk" }];
 export const EATING_OUT = [{ id: "rarely", label: "Rarely" }, { id: "sometimes", label: "1–3× a week" }, { id: "often", label: "4+ a week" }];
+
+export const PLAN_LENGTHS = [4, 8, 12, 16];
+/** Weeks from start to an event date (rounded up), capped 1–52. */
+export function weeksUntil(eventDate: string | null | undefined, from = new Date()) {
+  if (!eventDate) return null;
+  const ms = new Date(eventDate + "T12:00:00").getTime() - from.getTime();
+  return Math.max(1, Math.min(52, Math.ceil(ms / (7 * 86400000))));
+}
+/** Which week of the plan a date falls in (1-based). */
+export function weekOfPlan(startDate: string, today: string) {
+  const d = (new Date(today + "T12:00:00").getTime() - new Date(startDate + "T12:00:00").getTime()) / 86400000;
+  return Math.floor(d / 7) + 1;
+}
 
 export const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 

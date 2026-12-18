@@ -18,8 +18,8 @@ import { compressImage } from "@/lib/compressImage";
 import { coachApi, MealCard } from "@/components/AiCoachShared";
 import {
   GOALS, TRAINING_FOR, EXPERIENCE, ACCESS, INJURIES, CUISINES, PROTEINS, CARBS, DIETS, FOCUS_NUTRIENTS, COOKING, BUDGET, EATING_OUT,
-  DOW, localDate, addDays, dowOf, groceryList,
-  type CoachIntake, type CoachSummary, type PlanDay,
+  DOW, PLAN_LENGTHS, localDate, addDays, dowOf, groceryList, weeksUntil,
+  type CoachIntake, type CoachSummary, type PlanDay, type PlanChange,
 } from "@/lib/aiCoach";
 
 const C = {
@@ -29,7 +29,7 @@ const C = {
 };
 
 const DEFAULT_INTAKE: CoachIntake = {
-  goal: "", trainingFor: null, eventDate: null, heightIn: null, weightLb: null, age: null, sex: "unspecified",
+  goal: "", trainingFor: null, eventDate: null, planWeeks: 12, heightIn: null, weightLb: null, age: null, sex: "unspecified",
   experience: "intermediate", days: 4, minutes: 60, access: [], injuries: [], injuryNotes: "",
   cuisines: [], proteins: [], carbs: [], diet: "No restrictions", allergies: "", dislikes: "",
   mealsPerDay: 3, snacks: 1, cooking: "quick", budget: "mid", eatingOut: "sometimes", supplements: "",
@@ -104,6 +104,13 @@ function Intake({ value, onChange, onSubmit, busy, err }: { value: CoachIntake; 
             <input type="date" value={v.eventDate || ""} onChange={(e) => set({ eventDate: e.target.value || null })} style={field} />
           </div>
         )}
+      </Sec>
+
+      <Sec title="Plan length" hint="Your plan stays the same week to week. Each week your coach checks what you logged and fine-tunes it.">
+        <div style={chips}>
+          {PLAN_LENGTHS.map((n) => <Chip key={n} on={v.planWeeks === n} onClick={() => set({ planWeeks: n })}>{n} weeks</Chip>)}
+          {weeksUntil(v.eventDate) && <Chip on={v.planWeeks == null} onClick={() => set({ planWeeks: null })}>Until my event ({weeksUntil(v.eventDate)} weeks)</Chip>}
+        </div>
       </Sec>
 
       <Sec title="About you">
@@ -222,6 +229,20 @@ function Confirm({ s, onEdit, onConfirm, busy }: { s: CoachSummary; onEdit: () =
       <div style={{ fontSize: 15, color: C.soft, fontWeight: 700 }}>{s.headline}</div>
       {s.photoNotes && <div style={{ ...box, marginTop: 12, fontSize: 13.5, color: "#C9D3CD", lineHeight: 1.5, borderColor: "#2E4A3A" }}>💬 {s.photoNotes}</div>}
 
+      {s.phases?.length ? (
+        <Sec title={`Your ${s.weeks}-week roadmap`}>
+          <div style={box}>
+            {s.phases.map((p, i) => (
+              <div key={i} style={{ display: "flex", gap: 12, padding: "7px 0", borderTop: i ? `1px solid #1C2621` : "none" }}>
+                <span style={{ fontSize: 12.5, color: C.soft, fontWeight: 800, minWidth: 74, flexShrink: 0 }}>Weeks {p.weeks}</span>
+                <span style={{ fontSize: 14 }}><b>{p.name}</b><span style={{ color: C.sub }}> · {p.focus}</span></span>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 12.5, color: C.sub, marginTop: 6 }}>Same program every week. Each week your coach checks what you logged and adjusts weights, swaps and meals.</div>
+        </Sec>
+      ) : null}
+
       <Sec title="Training"><div style={box}>{s.training.map((t, i) => li("✓", t, i))}</div></Sec>
 
       {s.avoid?.length > 0 && (
@@ -267,7 +288,7 @@ function Confirm({ s, onEdit, onConfirm, busy }: { s: CoachSummary; onEdit: () =
 }
 
 // ── Step 3: the plan ─────────────────────────────────────────────────────────
-function PlanView({ plan, onRebuild, onNextWeek }: { plan: any; onRebuild: () => void; onNextWeek: () => void }) {
+function PlanView({ plan, onRebuild }: { plan: any; onRebuild: () => void }) {
   const router = useRouter();
   const days: PlanDay[] = plan.days || [];
   const s: CoachSummary | null = plan.summary || null;
@@ -275,7 +296,10 @@ function PlanView({ plan, onRebuild, onNextWeek }: { plan: any; onRebuild: () =>
   const todayIdx = Math.max(0, days.findIndex((d) => d.date === today));
   const [sel, setSel] = useState(todayIdx);
   const [showGroceries, setShowGroceries] = useState(false);
-  const ended = today > (days[6]?.date || today);
+  const weekNum = Number(plan.week_num) || 1;
+  const total = Number(plan.weeks) || Number(s?.weeks) || 1;
+  const phase = (s?.phases || []).find((p) => { const [a, b] = String(p.weeks).split("-").map((x) => parseInt(x)); return weekNum >= a && weekNum <= (b || a); });
+  const change = ((plan.changes || []) as PlanChange[]).filter((c) => c.week === weekNum).slice(-1)[0];
   const d = days[sel];
   const totals = (d?.meals || []).reduce((a, m) => ({ k: a.k + m.kcal, p: a.p + m.protein }), { k: 0, p: 0 });
   const groceries = useMemo(() => groceryList(days), [days]);
@@ -288,15 +312,16 @@ function PlanView({ plan, onRebuild, onNextWeek }: { plan: any; onRebuild: () =>
 
   return (
     <div>
-      <div style={{ fontSize: 12.5, color: C.sub }}>Your plan · week of {new Date(days[0]?.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+      <div style={{ fontSize: 12.5, color: C.sub }}>Week {weekNum} of {total}{phase ? ` · ${phase.name}` : ""} · week of {new Date(days[0]?.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
       <h2 style={{ fontSize: 24, fontWeight: 900, margin: "4px 0 4px" }}>{s?.headline || "Your plan"}</h2>
-      {ended && (
-        <div style={{ marginTop: 10, padding: 14, borderRadius: 14, background: C.ghost, border: `1.5px solid ${C.mint}` }}>
-          <div style={{ fontWeight: 900 }}>This week is done 🎉</div>
-          <div style={{ fontSize: 13.5, color: C.sub, marginTop: 3 }}>Build next week. Your coach looks at what you actually logged and adjusts.</div>
-          <button type="button" onClick={onNextWeek} style={{ ...btn(), marginTop: 10 }}>Build next week</button>
+      <div style={{ height: 6, borderRadius: 6, background: C.line, overflow: "hidden", marginTop: 8 }}><div style={{ height: "100%", width: `${Math.round((weekNum / total) * 100)}%`, background: C.mint }} /></div>
+      {change && weekNum > 1 && (
+        <div style={{ marginTop: 12, padding: 14, borderRadius: 14, background: C.card, border: `1.5px solid ${C.mint}` }}>
+          <div style={{ fontWeight: 900, fontSize: 14.5 }}>🔄 What changed this week</div>
+          {change.notes.map((n, i) => <div key={i} style={{ fontSize: 13.5, color: "#C9D3CD", marginTop: 5, lineHeight: 1.45 }}>• {n}</div>)}
         </div>
       )}
+      {phase && <div style={{ fontSize: 13, color: C.sub, marginTop: 10 }}>This phase: {phase.focus}</div>}
       {s && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 8, marginTop: 12 }}>
           {([["Calories", s.targets.calories.toLocaleString()], ["Protein", `${s.targets.protein} g`], ["Carbs", `${s.targets.carbs} g`], ["Fat", `${s.targets.fat} g`]] as const).map(([l, val]) => (
@@ -362,7 +387,7 @@ function PlanView({ plan, onRebuild, onNextWeek }: { plan: any; onRebuild: () =>
 // ── Page ─────────────────────────────────────────────────────────────────────
 export default function AiCoachPage() {
   const { user } = useAuth();
-  const [step, setStep] = useState<"loading" | "intake" | "confirm" | "building" | "plan">("loading");
+  const [step, setStep] = useState<"loading" | "intake" | "confirm" | "building" | "plan" | "assessing" | "complete">("loading");
   const [intake, setIntake] = useState<CoachIntake>(DEFAULT_INTAKE);
   const [summary, setSummary] = useState<CoachSummary | null>(null);
   const [plan, setPlan] = useState<any>(null);
@@ -373,7 +398,7 @@ export default function AiCoachPage() {
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const r = await coachApi("get");
+      const r = await coachApi("get", { today: localDate() });
       let base: CoachIntake = { ...DEFAULT_INTAKE, ...(r.intake || {}) };
       if (!r.intake) {
         // First time: pre-fill body stats from Stats → Body.
@@ -385,13 +410,24 @@ export default function AiCoachPage() {
         }
       }
       setIntake(base);
-      if (r.plan) { setPlan(r.plan); setSummary(r.plan.summary || null); setStep("plan"); }
+      if (r.plan && r.complete) {
+        // Finished the whole plan — close it out.
+        await coachApi("assess", { today: localDate() });
+        setStep("complete");
+      } else if (r.plan && r.due) {
+        // New week: weekly check-in adjusts the plan (doesn't rebuild it).
+        setStep("assessing");
+        const a = await coachApi("assess", { today: localDate() });
+        const p = a.plan || r.plan;
+        setPlan(p); setSummary(p.summary || null); setStep("plan");
+      } else if (r.plan) { setPlan(r.plan); setSummary(r.plan.summary || null); setStep("plan"); }
       else setStep("intake");
     })();
   }, [user]);
 
   const review = async () => {
     if (!intake.goal) { setErr("Pick your main goal first."); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (intake.planWeeks == null && !weeksUntil(intake.eventDate)) { setErr("Pick how long you want the plan to run."); return; }
     setBusy(true); setErr("");
     const r = await coachApi("summary", { intake });
     setBusy(false);
@@ -466,12 +502,25 @@ export default function AiCoachPage() {
             <div style={{ fontSize: 12.5, color: C.sub, marginTop: 8 }}>{Math.round(progress * 100)}%</div>
           </div>
         )}
+        {step === "assessing" && (
+          <div style={{ textAlign: "center", marginTop: 60 }}>
+            <div style={{ fontSize: 44 }}>🔄</div>
+            <div style={{ fontSize: 20, fontWeight: 900, marginTop: 8 }}>Weekly check-in</div>
+            <div style={{ fontSize: 14, color: C.sub, marginTop: 6 }}>Your coach is looking at last week and fine-tuning this week. About 20 seconds.</div>
+          </div>
+        )}
+        {step === "complete" && (
+          <div style={{ textAlign: "center", marginTop: 50 }}>
+            <div style={{ fontSize: 48 }}>🏁</div>
+            <div style={{ fontSize: 22, fontWeight: 900, marginTop: 8 }}>You finished your plan!</div>
+            <div style={{ fontSize: 14, color: C.sub, marginTop: 6, maxWidth: 420, marginLeft: "auto", marginRight: "auto" }}>Start a new one whenever you&apos;re ready. Your answers are saved, so just update anything that changed.</div>
+            <button type="button" onClick={() => { setStep("intake"); window.scrollTo({ top: 0 }); }} style={{ ...btn(), maxWidth: 360, marginTop: 18 }}>Start a new plan</button>
+          </div>
+        )}
         {step === "plan" && plan && (
           <div style={{ marginTop: 18 }}>
             {err && <div role="alert" style={{ color: "#FCA5A5", fontSize: 13.5, marginBottom: 12 }}>{err}</div>}
-            <PlanView plan={plan}
-              onRebuild={() => { setStep("intake"); window.scrollTo({ top: 0 }); }}
-              onNextWeek={() => { const s = plan.summary as CoachSummary; const i = (plan.intake as CoachIntake) || intake; if (s) build(s, i); else setStep("intake"); }} />
+            <PlanView plan={plan} onRebuild={() => { setStep("intake"); window.scrollTo({ top: 0 }); }} />
           </div>
         )}
       </div>
