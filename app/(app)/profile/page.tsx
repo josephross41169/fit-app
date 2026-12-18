@@ -4284,8 +4284,8 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                   // Trophy case (FIT-90, option C): rows of badges sitting on
                   // shelves — 4 across on desktop, 3 on phones. Only earned
                   // badges are shown. Tap a badge to flip it for details.
-                  <div style={{display:"grid",gridTemplateColumns:`repeat(${isMobile ? 3 : 4},minmax(0,1fr))`,gridAutoRows:"1fr",columnGap:0,rowGap:22}}>
-                    {grouped.map(g => <div key={g.key} style={{display:"grid",minWidth:0,padding:isMobile?"0 4px 12px":"0 8px 14px",borderBottom:"6px solid #1E2A23"}}><FlipBadge label={g.label} onDetails={() => setBadgeDetailKey(g.key)}
+                  <div style={{display:"grid",gridTemplateColumns:`repeat(${isMobile ? 3 : 4},minmax(0,1fr))`,gridAutoRows:"1fr",columnGap:0,rowGap:18}}>
+                    {grouped.map(g => <div key={g.key} style={{display:"grid",minWidth:0,padding:isMobile?"0 4px 12px":"0 8px 14px",borderBottom:"6px solid #1E2A23"}}><FlipBadge backOverlay label={g.label} onDetails={() => setBadgeDetailKey(g.key)}
                       front={<TrophyBadge b={g} size={isMobile ? 88 : 104} />}
                       back={(() => {
                       // ── CREDENTIAL: holographic prestige look ──

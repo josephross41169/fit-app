@@ -5,8 +5,11 @@
 
 import { useState } from "react";
 
-export default function FlipBadge({ label, front, back, onDetails }: {
+export default function FlipBadge({ label, front, back, onDetails, backOverlay }: {
   label: string;
+  /** Let the back card hang over whatever is below it instead of making the
+   *  cell as tall as the back (used by the trophy-case shelves). */
+  backOverlay?: boolean;
   front: React.ReactNode;
   back: React.ReactNode;
   onDetails?: () => void;
@@ -17,7 +20,7 @@ export default function FlipBadge({ label, front, back, onDetails }: {
     minWidth: 0, display: "grid",
   };
   return (
-    <div style={{ perspective: 900, display: "grid", minWidth: 0 }}>
+    <div style={{ perspective: 900, display: "grid", minWidth: 0, position: "relative", zIndex: flipped ? 20 : "auto" }}>
       <div
         role="button"
         tabIndex={0}
@@ -36,7 +39,9 @@ export default function FlipBadge({ label, front, back, onDetails }: {
           {front}
         </div>
         {/* Back: the info card */}
-        <div style={{ ...face, transform: "rotateY(180deg)", position: "relative" }} aria-hidden={!flipped}>
+        <div style={backOverlay
+          ? { ...face, transform: "rotateY(180deg)", position: "absolute", top: 0, left: 0, right: 0, minHeight: "100%" }
+          : { ...face, transform: "rotateY(180deg)", position: "relative" }} aria-hidden={!flipped}>
           {back}
           {onDetails && (
             <button
