@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import FollowButton from "@/components/FollowButton";
 import { notifHref } from "@/lib/notifLinks";
 import { clearUnreadNotifs } from "@/lib/useUnreadCounts";
+import NameLink from "@/components/NameLink";
 
 const C = {
   purple: "#1F5F3F",
@@ -308,7 +309,9 @@ function NotifRow({ notif: n }: { notif: Notif }) {
     >
       {/* Avatar + type icon */}
       <div style={{ position: "relative", flexShrink: 0 }}>
-        <Avatar name={n.actor_name} url={n.actor_avatar} size={46} />
+        {n.actor_id && n.actor_name !== "Livelee"
+          ? <NameLink username={n.actor_username} userId={n.actor_id}><Avatar name={n.actor_name} url={n.actor_avatar} size={46} /></NameLink>
+          : <Avatar name={n.actor_name} url={n.actor_avatar} size={46} />}
         <div style={{ position: "absolute", bottom: -4, right: -4 }}>
           <NotifIcon type={n.type} />
         </div>
@@ -317,7 +320,9 @@ function NotifRow({ notif: n }: { notif: Notif }) {
       {/* Text */}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 14, color: C.text, lineHeight: 1.4 }}>
-          <span style={{ fontWeight: 800 }}>{n.actor_name}</span>
+          {n.actor_id && n.actor_name !== "Livelee"
+            ? <NameLink username={n.actor_username} userId={n.actor_id} style={{ fontWeight: 800 }}>{n.actor_name}</NameLink>
+            : <span style={{ fontWeight: 800 }}>{n.actor_name}</span>}
           {" "}
           <span style={{ color: C.sub }}>{notifText(n)}</span>
           {n.target_preview && n.type !== "badge" && (

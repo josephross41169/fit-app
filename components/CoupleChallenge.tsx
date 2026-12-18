@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/compressImage";
 import { CC_ACCESS, CC_INTENSITIES, CC_LENGTHS, collageGrid, type AccessId, type Intensity } from "@/lib/coupleChallenges";
+import NameLink from "@/components/NameLink";
 
 const G = {
   bg: "#0E1311", card: "#161D19", border: "#1E3D34", line: "#22302A", accent: "#4A9D6E", light: "#7FBF98",
@@ -218,7 +219,7 @@ function Viewer({ list, start, users, onClose }: { list: any[]; start: number; u
         onTouchEnd={e => { if (touch.current == null) return; const dx = e.changedTouches[0].clientX - touch.current; touch.current = null; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "calc(env(safe-area-inset-top, 0px) + 12px) 16px 8px" }}>
           <Avatar u={u} size={32} />
-          <div style={{ minWidth: 0 }}><div style={{ fontWeight: 800, fontSize: 14 }}>{first(u)}</div>
+          <div style={{ minWidth: 0 }}><div style={{ fontWeight: 800, fontSize: 14 }}><NameLink username={u?.username} userId={u?.id}>{first(u)}</NameLink></div>
             <div style={{ fontSize: 12, color: G.sub }}>Day {p.day_num} · {fmtTime(p.created_at)}</div></div>
           <span style={{ marginLeft: "auto", fontSize: 12, color: G.sub }}>{i + 1} of {list.length}</span>
           <button onClick={onClose} aria-label="Close" style={{ background: "none", border: "none", color: "#fff", fontSize: 24, cursor: "pointer", marginLeft: 12 }}>✕</button>
@@ -362,7 +363,7 @@ function Header({ cur, users }: { cur: any; users: Record<string, U> }) {
     <div style={{ background: G.header, borderRadius: 18, padding: 14, marginTop: 4 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <Pair a={a} b={b} size={38} ring={G.header} />
-        <div style={{ minWidth: 0 }}><div style={{ fontWeight: 900, fontSize: 17 }}>{first(a)} + {first(b)}</div>
+        <div style={{ minWidth: 0 }}><div style={{ fontWeight: 900, fontSize: 17 }}><NameLink username={a?.username} userId={a?.id}>{first(a)}</NameLink> + <NameLink username={b?.username} userId={b?.id}>{first(b)}</NameLink></div>
           <div style={{ fontSize: 12, color: "#D6EBDD" }}>Couples challenge · {CC_INTENSITIES.find(x => x.id === cur.intensity)?.label}</div></div>
       </div>
       <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
@@ -591,7 +592,7 @@ function Recap({ cur, users, onClose, onViewer }: { cur: any; users: Record<stri
       <div style={{ textAlign: "center", paddingBottom: 10 }}>
         <div style={{ fontSize: 10.5, letterSpacing: ".18em", color: G.light }}>{cur.days} DAYS TOGETHER</div>
         <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}><Pair a={a} b={b} size={44} ring="#101512" /></div>
-        <div style={{ fontSize: 19, fontWeight: 900, marginTop: 4 }}>{first(a)} + {first(b)}</div>
+        <div style={{ fontSize: 19, fontWeight: 900, marginTop: 4 }}><NameLink username={a?.username} userId={a?.id}>{first(a)}</NameLink> + <NameLink username={b?.username} userId={b?.id}>{first(b)}</NameLink></div>
         <div style={{ fontSize: 12, color: G.sub }}>Tap a day for stats · tap a photo for full screen</div>
       </div>
       <div style={{ background: "#050706", borderRadius: 6, padding: "6px 18px", position: "relative" }}>

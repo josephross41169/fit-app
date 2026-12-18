@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/lib/auth";
 import MentionInput, { parseMentions } from "@/components/MentionInput";
+import NameLink from "@/components/NameLink";
 
 const C = {
   dark: "#0E1311",
@@ -153,7 +154,7 @@ export default function ActivityComments({ cardId, cardOwnerId }: Props) {
                       padding: "8px 12px", border: `1px solid ${C.darkBorder}`,
                     }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
-                        <span style={{ fontWeight: 800, fontSize: 12, color: C.text }}>{name}</span>
+                        <NameLink username={c.commenter?.username} userId={c.commenter?.id} style={{ fontWeight: 800, fontSize: 12, color: C.text }}>{name}</NameLink>
                         <span style={{ fontSize: 10, color: C.darkSub }}>{timeAgo(c.created_at)}</span>
                       </div>
                       <p style={{ fontSize: 13, color: C.text, margin: 0, lineHeight: 1.5 }}>{c.content}</p>

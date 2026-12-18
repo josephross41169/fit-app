@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { ImagePresets } from "@/lib/imageUrls";
 import { profileHref } from "@/lib/profileLink";
+import NameLink from "@/components/NameLink";
 
 const C = {
   bg: "#0E1311",
@@ -368,8 +369,10 @@ export default function PostDetailPage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ background: C.card, borderRadius: 14, padding: "9px 13px", border: `1px solid ${C.border}` }}>
                           <div style={{ fontWeight: 700, fontSize: 13, color: C.text, marginBottom: 3 }}>
-                            {c.users?.full_name || "Unknown"}
-                            <span style={{ color: C.sub, fontWeight: 500, marginLeft: 6 }}>@{c.users?.username || "user"}</span>
+                            <NameLink username={c.users?.username} userId={(c as any).user_id || (c.users as any)?.id}>
+                              {c.users?.full_name || "Unknown"}
+                              <span style={{ color: C.sub, fontWeight: 500, marginLeft: 6 }}>@{c.users?.username || "user"}</span>
+                            </NameLink>
                           </div>
                           <div style={{ fontSize: 14, color: C.text, lineHeight: 1.4, whiteSpace: "pre-wrap" }}>{c.content}</div>
                         </div>

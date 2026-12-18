@@ -11,6 +11,7 @@ import { RIVAL_PROMPTS } from "@/lib/rivalPrompts";
 import { supabase } from "@/lib/supabase";
 import { forceSyncAllProgress } from "@/lib/syncProgress";
 import { BADGES } from "@/lib/badges";
+import NameLink from "@/components/NameLink";
 import {
   joinQueue, leaveQueue, getQueueEntry,
   getActiveRivalry, getLiveScores, getUserRecord, resolveExpiredRivalries,
@@ -430,9 +431,9 @@ function RivalProfileCard({
   const winRate = total > 0 ? Math.round((record.wins / total) * 100) : 0;
   return (
     <div style={{ flex: 1, minWidth: 0, textAlign: "center" }}>
-      <RivalAvatar name={name} url={avatarUrl} videoUrl={avatarVideoUrl} accent={accent} glow={glow} />
+      <NameLink username={username} style={{ display: "inline-block" }}><RivalAvatar name={name} url={avatarUrl} videoUrl={avatarVideoUrl} accent={accent} glow={glow} /></NameLink>
       <div style={{ marginTop: 12, fontWeight: 900, fontSize: 16, color: "#F0F0F0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-        {name}
+        <NameLink username={username}>{name}</NameLink>
       </div>
       <div style={{ fontSize: 11, color: "#9CA3AF", marginBottom: 8 }}>@{username}</div>
 
@@ -1616,7 +1617,7 @@ function BuddyPanel({ userId }: { userId: string }) {
             {catName} buddy
           </div>
           <div style={{ fontSize: 13, color: "rgba(255,255,255,0.75)", marginBottom: 4 }}>
-            with <strong style={{ color: "#fff" }}>{buddy?.full_name || `@${buddy?.username || "buddy"}`}</strong>
+            with <NameLink username={buddy?.username} userId={buddy?.id}><strong style={{ color: "#fff" }}>{buddy?.full_name || `@${buddy?.username || "buddy"}`}</strong></NameLink>
           </div>
           <div style={{ fontSize: 12, color: "rgba(255,255,255,0.6)" }}>
             Hit <strong style={{ color: "#fff" }}>{target} {unit}</strong> each by {endsLabel} · {daysLeft}d left
@@ -1722,7 +1723,7 @@ function BuddyPanel({ userId }: { userId: string }) {
                 )}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 900, fontSize: 17, color: "#F0F0F0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {u.full_name || u.username}
+                    <NameLink username={u.username} userId={u.id}>{u.full_name || u.username}</NameLink>
                   </div>
                   {u.username && u.full_name && (
                     <div style={{ fontSize: 12, color: "#9CA3AF", marginBottom: u.current_level != null || u.city ? 6 : 0 }}>@{u.username}</div>
@@ -1944,7 +1945,7 @@ function BuddyPanel({ userId }: { userId: string }) {
               )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 14, color: "#F0F0F0" }}>
-                  {row.isMe ? "You" : (row.user?.full_name || `@${row.user?.username || "buddy"}`)}
+                  {row.isMe ? "You" : <NameLink username={row.user?.username} userId={row.user?.id}>{row.user?.full_name || `@${row.user?.username || "buddy"}`}</NameLink>}
                 </div>
                 <div style={{ fontSize: 11, color: "#9CA3AF" }}>
                   {Math.round(row.progress * 10) / 10} / {target} {unit}

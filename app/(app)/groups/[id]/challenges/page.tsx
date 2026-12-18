@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useShellParams } from "@/lib/shellRoutes";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
+import NameLink from "@/components/NameLink";
 
 // ── Colors ────────────────────────────────────────────────────────────────────
 const C = {
@@ -486,7 +487,7 @@ export default function GroupChallengesPage() {
                             <div style={{ flex:1, minWidth:0 }}>
                               <div style={{ fontSize:12, fontWeight:700, color:C.text, overflow:"hidden",
                                 textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-                                {u?.full_name || u?.username || "Member"}
+                                <NameLink username={u?.username} userId={u?.id || m.user_id}>{u?.full_name || u?.username || "Member"}</NameLink>
                               </div>
                               <div style={{ height:4, background:C.border, borderRadius:99, overflow:"hidden", marginTop:3 }}>
                                 <div style={{ width:`${maxVal>0?Math.round((val/maxVal)*100):0}%`,

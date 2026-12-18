@@ -13,7 +13,8 @@ import { uploadPhoto } from "@/lib/uploadPhoto";
 import { compressImage } from "@/lib/compressImage";
 import { BADGES, isManualBadge, findManualBadgeFamily, getTierForCount, countEarlyNight } from "@/lib/badges";
 import { BadgeTile } from "@/components/BadgeTile";
-import { BadgeShowcase, BadgeDetailSheet } from "@/components/BadgeShowcase";
+import { BadgeShowcase, BadgeDetailSheet, BadgeArt } from "@/components/BadgeShowcase";
+import FlipBadge from "@/components/FlipBadge";
 import { shareBadge } from "@/components/FeedEvents";
 import FollowButton from "@/components/FollowButton";
 import { artForActivity } from "@/lib/badgeArt";
@@ -4281,7 +4282,9 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                   </div>
                 ) : (
                   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(140px,1fr))",gridAutoRows:"1fr",gap:12}}>
-                    {grouped.map(g => <div key={g.key} onClick={() => setBadgeDetailKey(g.key)} style={{ cursor: "pointer", minWidth: 0, display: "grid" }}>{(() => {
+                    {grouped.map(g => <FlipBadge key={g.key} label={g.label} onDetails={() => setBadgeDetailKey(g.key)}
+                      front={<BadgeArt b={g} size={isMobile ? 112 : 128} />}
+                      back={(() => {
                       // ── CREDENTIAL: holographic prestige look ──
                       if (g.renderType === "credential") {
                         return (
@@ -4409,7 +4412,7 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                           />
                         </div>
                       );
-                    })()}</div>)}
+                    })()} />)}
                     {/* Group-challenge completions are intentionally NOT shown
                         here — those belong on the group page, not the personal
                         profile's fitness badges. */}

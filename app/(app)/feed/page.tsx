@@ -31,6 +31,7 @@ import { clearUnreadNotifs } from "@/lib/useUnreadCounts";
 import { wellnessLabel, autoWellnessStyle, isAppleHealth, APPLE_HEALTH_LABEL } from "@/lib/wellnessLabels";
 import { prettyWorkoutType, workoutSource } from "@/lib/workoutSource";
 import { profileHref } from "@/lib/profileLink";
+import NameLink from "@/components/NameLink";
 
 const C = {
   blue:"#1F5F3F", greenLight:"#161D19", greenMid:"#1B231E",
@@ -409,7 +410,7 @@ function StoryViewer({
               : (story.username[0] || "?").toUpperCase()}
           </div>
           <div style={{ flex:1 }}>
-            <div style={{ color:"#fff",fontWeight:700,fontSize:14,textShadow:"0 1px 4px rgba(0,0,0,0.5)" }}>{story.username}</div>
+            <div style={{ color:"#fff",fontWeight:700,fontSize:14,textShadow:"0 1px 4px rgba(0,0,0,0.5)" }}><NameLink username={story.username} userId={story.user_id}>{story.username}</NameLink></div>
             <div style={{ color:"rgba(255,255,255,0.85)",fontSize:11,textShadow:"0 1px 4px rgba(0,0,0,0.5)" }}>{timeAgoShort(story.created_at)}</div>
           </div>
           {/* Delete button — only for your own story */}

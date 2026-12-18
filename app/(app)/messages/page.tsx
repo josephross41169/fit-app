@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { loadBlockedUsers } from "@/lib/blocks";
 import { track } from "@/components/PostHogProvider";
 import { ListItemSkeleton, SkeletonStyles } from "@/components/Skeleton";
+import NameLink from "@/components/NameLink";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -625,15 +626,28 @@ function MessagesPageInner() {
               >
                 ←
               </button>
-              <AvatarCircle
-                name={activeConv.otherUser.full_name || activeConv.otherUser.username}
-                avatarUrl={activeConv.otherUser.avatar_url}
-                avatarVideoUrl={(activeConv.otherUser as any).avatar_video_url}
-                size={36}
-              />
+              {activeConv.isGroup ? (
+                <AvatarCircle
+                  name={activeConv.otherUser.full_name || activeConv.otherUser.username}
+                  avatarUrl={activeConv.otherUser.avatar_url}
+                  avatarVideoUrl={(activeConv.otherUser as any).avatar_video_url}
+                  size={36}
+                />
+              ) : (
+                <NameLink username={activeConv.otherUser.username} userId={activeConv.otherUser.id}>
+                  <AvatarCircle
+                    name={activeConv.otherUser.full_name || activeConv.otherUser.username}
+                    avatarUrl={activeConv.otherUser.avatar_url}
+                    avatarVideoUrl={(activeConv.otherUser as any).avatar_video_url}
+                    size={36}
+                  />
+                </NameLink>
+              )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="font-semibold text-sm" style={{ color: "#E2E8F0" }}>
-                  {activeConv.otherUser.full_name || activeConv.otherUser.username}
+                  {activeConv.isGroup
+                    ? (activeConv.otherUser.full_name || activeConv.otherUser.username)
+                    : <NameLink username={activeConv.otherUser.username} userId={activeConv.otherUser.id}>{activeConv.otherUser.full_name || activeConv.otherUser.username}</NameLink>}
                 </div>
                 <div className="text-xs" style={{ color: "#8892A4" }}>
                   {activeConv.isGroup
@@ -753,7 +767,7 @@ function MessagesPageInner() {
                             {(groupSenders[msg.sender_id].full_name || groupSenders[msg.sender_id].username || "?")[0].toUpperCase()}
                           </div>
                         )}
-                        <span>{groupSenders[msg.sender_id].full_name || groupSenders[msg.sender_id].username}</span>
+                        <NameLink username={groupSenders[msg.sender_id].username} userId={msg.sender_id}>{groupSenders[msg.sender_id].full_name || groupSenders[msg.sender_id].username}</NameLink>
                       </div>
                     )}
 
