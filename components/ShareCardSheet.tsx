@@ -159,6 +159,67 @@ export default function ShareCardSheet({ day, owner, earnedBadgeIds = [], onClos
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }
 
+  // ── Share to a specific platform (FIT-87) ─────────────────────────────────
+  // Phones (app or mobile web): the image goes to the system share menu,
+  // where the person taps the app; the caption is copied for pasting.
+  // Computers: none of these sites accept an image through a link, so the
+  // image is copied (or downloaded) and the site opens ready to paste.
+  const caption = `${title.replace(/^Share your /, "My ")} on Livelee 💪 liveleeapp.com`;
+  async function copyImage(): Promise<boolean> {
+    try {
+      const CI = (window as any).ClipboardItem;
+      if (!img || !CI || !navigator.clipboard?.write) return false;
+      await navigator.clipboard.write([new CI({ "image/png": img.blob })]);
+      return true;
+    } catch { return false; }
+  }
+  async function copyText(t: string) { try { await navigator.clipboard.writeText(t); } catch {} }
+  function download() {
+    if (!img) return;
+    const a = document.createElement("a");
+    a.href = img.url; a.download = fileName;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+  async function shareTo(p: "instagram" | "facebook" | "x" | "discord") {
+    if (!img) return;
+    setNote(null);
+    const name = { instagram: "Instagram", facebook: "Facebook", x: "X", discord: "Discord" }[p];
+    const file = new File([img.blob], fileName, { type: "image/png" });
+    const nav = navigator as any;
+    if (isNative() || (isMobile() && typeof nav.canShare === "function" && nav.canShare({ files: [file] }))) {
+      await copyText(caption);
+      setNote(`Pick ${name} in the share menu. Your caption is copied, so paste it in.`);
+      try {
+        if (await nativeShare()) return;
+        await nav.share({ files: [file], title: caption });
+      } catch (e: any) { if (e?.name !== "AbortError" && !/cancel/i.test(String(e?.message || e))) setNote(`Couldn't open the share menu. Save the image and post it in ${name}.`); }
+      return;
+    }
+    // Computer
+    if (p === "x") {
+      const copied = await copyImage();
+      if (!copied) download();
+      window.open(`https://x.com/intent/post?text=${encodeURIComponent(caption)}`, "_blank", "noopener");
+      setNote(copied ? "Image copied. Paste it into your post (Ctrl+V / ⌘V)." : "Image saved. Attach it to your post.");
+    } else if (p === "facebook") {
+      const copied = await copyImage();
+      if (!copied) download();
+      await copyText(caption);
+      window.open("https://www.facebook.com/", "_blank", "noopener");
+      setNote(copied ? "Image copied. Start a post on Facebook and paste it (Ctrl+V / ⌘V)." : "Image saved. Start a post on Facebook and add it.");
+    } else if (p === "discord") {
+      const copied = await copyImage();
+      if (!copied) download();
+      window.open("https://discord.com/app", "_blank", "noopener");
+      setNote(copied ? "Image copied. Paste it into any Discord chat (Ctrl+V / ⌘V)." : "Image saved. Drag it into any Discord chat.");
+    } else {
+      download();
+      await copyText(caption);
+      window.open("https://www.instagram.com/", "_blank", "noopener");
+      setNote("Image saved. On Instagram, click Create and upload it. Your caption is copied.");
+    }
+  }
+
   const chip = (on: boolean): React.CSSProperties => ({
     flex: 1, padding: "10px 12px", borderRadius: 999, border: `1.5px solid ${on ? "#4A9D6E" : "#1B231E"}`,
     background: on ? "#1F5F3F" : "#111", color: on ? "#fff" : "#F0F0F0", fontWeight: 800, fontSize: 14, cursor: "pointer",
@@ -216,7 +277,23 @@ export default function ShareCardSheet({ day, owner, earnedBadgeIds = [], onClos
             <button onClick={save} disabled={!img || loading} style={{ flex: 1, padding: 14, borderRadius: 14, border: "1.5px solid #1B231E", background: "#111", color: "#F0F0F0", fontWeight: 900, fontSize: 15, cursor: "pointer", opacity: !img || loading ? 0.6 : 1 }}>⬇️ Save image</button>
             <button onClick={share} disabled={!img || loading} style={{ flex: 1, padding: 14, borderRadius: 14, border: "none", background: "linear-gradient(135deg,#1F5F3F,#4A9D6E)", color: "#fff", fontWeight: 900, fontSize: 15, cursor: "pointer", opacity: !img || loading ? 0.6 : 1 }}>📤 Share…</button>
           </div>
-          {note && <div style={{ fontSize: 12, color: "#9CA3AF", fontWeight: 700, textAlign: "center", marginTop: 8 }}>{note}</div>}
+          {/* Share to a platform */}
+          <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 1, color: "#9CA3AF", textTransform: "uppercase", margin: "16px 0 8px" }}>Share to</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 }}>
+            {([
+              { id: "instagram", label: "Instagram", bg: "linear-gradient(45deg,#F58529,#DD2A7B 50%,#8134AF)", icon: <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff" stroke="none"/></svg> },
+              { id: "facebook", label: "Facebook", bg: "#1877F2", icon: <span aria-hidden="true" style={{ fontSize: 24, fontWeight: 900, color: "#fff", fontFamily: "Arial, sans-serif", lineHeight: 1 }}>f</span> },
+              { id: "x", label: "X", bg: "#000", icon: <span aria-hidden="true" style={{ fontSize: 20, fontWeight: 900, color: "#fff", fontFamily: "Arial, sans-serif", lineHeight: 1 }}>𝕏</span> },
+              { id: "discord", label: "Discord", bg: "#5865F2", icon: <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M19.3 5.3A16 16 0 0 0 15.4 4l-.5 1a14.8 14.8 0 0 0-5.8 0l-.5-1a16 16 0 0 0-3.9 1.3C2.2 9 1.6 12.6 1.9 16.2a16 16 0 0 0 4.8 2.4l1-1.6a10 10 0 0 1-1.6-.8l.4-.3a11.4 11.4 0 0 0 11 0l.4.3-1.6.8 1 1.6a16 16 0 0 0 4.8-2.4c.4-4.2-.6-7.8-2.8-10.9ZM8.7 14c-1 0-1.7-.9-1.7-2s.8-2 1.7-2 1.8.9 1.7 2c0 1.1-.8 2-1.7 2Zm6.6 0c-1 0-1.7-.9-1.7-2s.8-2 1.7-2 1.8.9 1.7 2c0 1.1-.7 2-1.7 2Z"/></svg> },
+            ] as const).map(b => (
+              <button key={b.id} onClick={() => shareTo(b.id)} disabled={!img || loading} aria-label={`Share to ${b.label}`}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "8px 2px", borderRadius: 14, border: "1.5px solid #1B231E", background: "#111", cursor: "pointer", opacity: !img || loading ? 0.6 : 1, minHeight: 74 }}>
+                <span style={{ width: 40, height: 40, borderRadius: 12, background: b.bg, display: "flex", alignItems: "center", justifyContent: "center" }}>{b.icon}</span>
+                <span style={{ fontSize: 11.5, fontWeight: 800, color: "#F0F0F0" }}>{b.label}</span>
+              </button>
+            ))}
+          </div>
+          {note && <div role="status" style={{ fontSize: 12, color: "#9CA3AF", fontWeight: 700, textAlign: "center", marginTop: 10 }}>{note}</div>}
         </div>
       </div>
     </div>
