@@ -11,14 +11,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { uploadPhoto } from "@/lib/uploadPhoto";
 import { compressImage } from "@/lib/compressImage";
 import { coachApi, MealCard } from "@/components/AiCoachShared";
 import {
   GOALS, TRAINING_FOR, EXPERIENCE, ACCESS, INJURIES, CUISINES, PROTEINS, CARBS, DIETS, FOCUS_NUTRIENTS, COOKING, BUDGET, EATING_OUT,
-  DOW, PLAN_LENGTHS, localDate, addDays, dowOf, groceryList, weeksUntil,
+  DOW, PLAN_LENGTHS, localDate, addDays, dowOf, groceryList,
   type CoachIntake, type CoachSummary, type PlanDay, type PlanChange,
 } from "@/lib/aiCoach";
 
@@ -29,13 +28,26 @@ const C = {
 };
 
 const DEFAULT_INTAKE: CoachIntake = {
-  goal: "", trainingFor: null, eventDate: null, planWeeks: 12, heightIn: null, weightLb: null, age: null, sex: "unspecified",
-  experience: "intermediate", days: 4, minutes: 60, access: [], injuries: [], injuryNotes: "",
-  cuisines: [], proteins: [], carbs: [], diet: "No restrictions", allergies: "", dislikes: "",
-  mealsPerDay: 3, snacks: 1, cooking: "quick", budget: "mid", eatingOut: "sometimes", supplements: "",
+  // Everything starts blank — the user fills in what they want.
+  goal: "", trainingFor: null, eventDate: null, planWeeks: null, heightIn: null, weightLb: null, age: null, sex: "" as any,
+  experience: "", days: 0, minutes: 0, access: [], injuries: [], injuryNotes: "",
+  cuisines: [], proteins: [], carbs: [], diet: "", allergies: "", dislikes: "",
+  mealsPerDay: 0, snacks: -1, cooking: "", budget: "", eatingOut: "", supplements: "",
   focusNutrients: [], notes: "", photos: [],
 };
 const PHOTO_KINDS = ["Physique goal", "My progress", "Food I love", "Want to make"];
+
+// Anything the user skipped gets a sensible default before it goes to the coach
+// (the form itself stays blank).
+function withDefaults(i: CoachIntake): CoachIntake {
+  return {
+    ...i, sex: i.sex || "unspecified", experience: i.experience || "intermediate", days: i.days || 4, minutes: i.minutes || 60,
+    diet: i.diet || "No restrictions", mealsPerDay: i.mealsPerDay || 3, snacks: i.snacks >= 0 ? i.snacks : 1,
+    cooking: i.cooking || "quick", budget: i.budget || "mid", eatingOut: i.eatingOut || "sometimes", eventDate: null,
+  };
+}
+const MORE = "Write more info here (optional)";
+const CUSTOM_WEEKS = (n: number | null | undefined) => !!n && !PLAN_LENGTHS.includes(n);
 
 // ── small UI pieces ──────────────────────────────────────────────────────────
 function Sec({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
@@ -96,20 +108,19 @@ function Intake({ value, onChange, onSubmit, busy, err }: { value: CoachIntake; 
       <Sec title="Main goal">
         <div style={chips}>{GOALS.map((g) => <Chip key={g.id} on={v.goal === g.id} onClick={() => set({ goal: g.id })}>{g.icon} {g.label}</Chip>)}</div>
       </Sec>
-      <Sec title="Training for" hint="Optional. Adds event-specific work and a finish date.">
+      <Sec title="Training for" hint="Optional. Adds event-specific work.">
         <div style={chips}>{TRAINING_FOR.map((t) => <Chip key={t} on={v.trainingFor === t} onClick={() => set({ trainingFor: v.trainingFor === t ? null : t })}>{t}</Chip>)}</div>
-        {v.trainingFor && v.trainingFor !== "Just getting fit" && (
-          <div style={{ marginTop: 10, maxWidth: 240 }}>
-            <label style={lbl}>Event date</label>
-            <input type="date" value={v.eventDate || ""} onChange={(e) => set({ eventDate: e.target.value || null })} style={field} />
-          </div>
-        )}
       </Sec>
 
-      <Sec title="Plan length" hint="Your plan stays the same week to week. Each week your coach checks what you logged and fine-tunes it.">
+      <Sec title="How long do you want the plan to go?" hint="Your plan stays the same week to week. Each week your coach checks what you logged and fine-tunes it.">
         <div style={chips}>
           {PLAN_LENGTHS.map((n) => <Chip key={n} on={v.planWeeks === n} onClick={() => set({ planWeeks: n })}>{n} weeks</Chip>)}
-          {weeksUntil(v.eventDate) && <Chip on={v.planWeeks == null} onClick={() => set({ planWeeks: null })}>Until my event ({weeksUntil(v.eventDate)} weeks)</Chip>}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, maxWidth: 260 }}>
+          <input inputMode="numeric" value={CUSTOM_WEEKS(v.planWeeks) ? String(v.planWeeks) : ""}
+            onChange={(e) => { const n = parseInt(e.target.value.replace(/\D/g, "").slice(0, 2)); set({ planWeeks: n > 0 ? Math.min(52, n) : null }); }}
+            placeholder="Other" style={{ ...field, width: 90 }} />
+          <span style={{ fontSize: 14, color: C.sub }}>weeks (up to 52)</span>
         </div>
       </Sec>
 
@@ -119,8 +130,8 @@ function Intake({ value, onChange, onSubmit, busy, err }: { value: CoachIntake; 
             <input inputMode="numeric" value={ft} onChange={(e) => setFt(e.target.value.replace(/\D/g, "").slice(0, 1))} placeholder="ft" style={field} />
             <input inputMode="numeric" value={inch} onChange={(e) => setInch(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="in" style={field} />
           </div></div>
-          <div><label style={lbl}>Weight (lb)</label><input inputMode="numeric" value={v.weightLb ?? ""} onChange={(e) => set({ weightLb: parseInt(e.target.value) || null })} placeholder="—" style={field} /></div>
-          <div><label style={lbl}>Age</label><input inputMode="numeric" value={v.age ?? ""} onChange={(e) => set({ age: parseInt(e.target.value) || null })} placeholder="—" style={field} /></div>
+          <div><label style={lbl}>Weight (lb)</label><input inputMode="numeric" value={v.weightLb ?? ""} onChange={(e) => set({ weightLb: parseInt(e.target.value) || null })} placeholder="lb" style={field} /></div>
+          <div><label style={lbl}>Age</label><input inputMode="numeric" value={v.age ?? ""} onChange={(e) => set({ age: parseInt(e.target.value) || null })} placeholder="Age" style={field} /></div>
         </div>
         <div style={{ ...chips, marginTop: 10 }}>
           {([["male", "Male"], ["female", "Female"], ["unspecified", "Prefer not to say"]] as const).map(([id, l]) => <Chip key={id} on={v.sex === id} onClick={() => set({ sex: id })}>{l}</Chip>)}
@@ -141,7 +152,7 @@ function Intake({ value, onChange, onSubmit, busy, err }: { value: CoachIntake; 
       <Sec title="Injuries and limitations" hint="Past or current. The coach will work around them.">
         <div style={chips}>{INJURIES.map((a) => <Chip key={a} on={v.injuries.includes(a)} onClick={() => set({ injuries: a === "None" ? (v.injuries.includes("None") ? [] : ["None"]) : toggle(v.injuries.filter((x) => x !== "None"), a) })}>{a}</Chip>)}</div>
         <textarea value={v.injuryNotes || ""} onChange={(e) => set({ injuryNotes: e.target.value.slice(0, 600) })} rows={2}
-          placeholder="Details: what happened, what movements bother it, anything a doctor told you to avoid" style={{ ...field, marginTop: 10, resize: "vertical", fontSize: 15 }} />
+          placeholder={MORE} style={{ ...field, marginTop: 10, resize: "vertical", fontSize: 15 }} />
       </Sec>
 
       <Sec title="Foods you like and want to eat">
@@ -152,8 +163,8 @@ function Intake({ value, onChange, onSubmit, busy, err }: { value: CoachIntake; 
         <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Carbs and extras</div>
         <div style={chips}>{CARBS.map((a) => <Chip key={a} on={v.carbs.includes(a)} onClick={() => set({ carbs: toggle(v.carbs, a) })}>{a}</Chip>)}</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10, marginTop: 14 }}>
-          <div><label style={lbl}>Allergies</label><input value={v.allergies || ""} onChange={(e) => set({ allergies: e.target.value.slice(0, 200) })} placeholder="Peanuts, shellfish…" style={field} /></div>
-          <div><label style={lbl}>Foods you won&apos;t eat</label><input value={v.dislikes || ""} onChange={(e) => set({ dislikes: e.target.value.slice(0, 200) })} placeholder="Mushrooms, olives…" style={field} /></div>
+          <div><label style={lbl}>Allergies</label><input value={v.allergies || ""} onChange={(e) => set({ allergies: e.target.value.slice(0, 200) })} placeholder="Optional" style={field} /></div>
+          <div><label style={lbl}>Foods you won&apos;t eat</label><input value={v.dislikes || ""} onChange={(e) => set({ dislikes: e.target.value.slice(0, 200) })} placeholder="Optional" style={field} /></div>
         </div>
       </Sec>
 
@@ -171,7 +182,7 @@ function Intake({ value, onChange, onSubmit, busy, err }: { value: CoachIntake; 
         <div style={chips}>{BUDGET.map((x) => <Chip key={x.id} on={v.budget === x.id} onClick={() => set({ budget: x.id })}>{x.label}</Chip>)}</div>
         <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Eating out</div>
         <div style={chips}>{EATING_OUT.map((x) => <Chip key={x.id} on={v.eatingOut === x.id} onClick={() => set({ eatingOut: x.id })}>{x.label}</Chip>)}</div>
-        <div style={{ marginTop: 14, maxWidth: 420 }}><label style={lbl}>Supplements you take</label><input value={v.supplements || ""} onChange={(e) => set({ supplements: e.target.value.slice(0, 200) })} placeholder="Whey, creatine, multivitamin…" style={field} /></div>
+        <div style={{ marginTop: 14, maxWidth: 420 }}><label style={lbl}>Supplements you take</label><input value={v.supplements || ""} onChange={(e) => set({ supplements: e.target.value.slice(0, 200) })} placeholder="Optional" style={field} /></div>
         <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Anything to focus on? (optional)</div>
         <div style={chips}>{FOCUS_NUTRIENTS.map((a) => <Chip key={a} on={v.focusNutrients.includes(a)} onClick={() => set({ focusNutrients: toggle(v.focusNutrients, a) })}>{a}</Chip>)}</div>
       </Sec>
@@ -179,7 +190,7 @@ function Intake({ value, onChange, onSubmit, busy, err }: { value: CoachIntake; 
       <Sec title="Tell your coach more" hint="The more you share, the better the plan. Goal physiques, how you want to look and feel, meals you love or want to learn to make.">
         <div style={{ background: C.card, border: `1.5px solid ${C.mint}`, borderRadius: 16, padding: 12 }}>
           <textarea value={v.notes || ""} onChange={(e) => set({ notes: e.target.value.slice(0, 2000) })} rows={5}
-            placeholder="e.g. Wedding in June. I want to look leaner and wider, bigger shoulders and arms. I love tacos and burrito bowls and want high-protein versions. I can't cook on weekdays."
+            placeholder={MORE}
             style={{ ...field, border: "none", background: "transparent", padding: 2, resize: "vertical", fontSize: 15 }} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
             {(v.photos || []).map((p, i) => (
@@ -399,17 +410,7 @@ export default function AiCoachPage() {
     if (!user) return;
     (async () => {
       const r = await coachApi("get", { today: localDate() });
-      let base: CoachIntake = { ...DEFAULT_INTAKE, ...(r.intake || {}) };
-      if (!r.intake) {
-        // First time: pre-fill body stats from Stats → Body.
-        const { data } = await (supabase.from("users") as any).select("body_weight_lbs,height_in,date_of_birth,biological_sex").eq("id", user.id).single();
-        if (data) {
-          const yrs = data.date_of_birth ? Math.floor((Date.now() - new Date(data.date_of_birth).getTime()) / 31557600000) : null;
-          base = { ...base, heightIn: data.height_in || null, weightLb: data.body_weight_lbs ? Math.round(data.body_weight_lbs) : null,
-            age: yrs && yrs > 10 && yrs < 100 ? yrs : null, sex: data.biological_sex === "male" || data.biological_sex === "female" ? data.biological_sex : "unspecified" };
-        }
-      }
-      setIntake(base);
+      // The form always starts blank (nothing pre-filled).
       if (r.plan && r.complete) {
         // Finished the whole plan — close it out.
         await coachApi("assess", { today: localDate() });
@@ -427,9 +428,9 @@ export default function AiCoachPage() {
 
   const review = async () => {
     if (!intake.goal) { setErr("Pick your main goal first."); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-    if (intake.planWeeks == null && !weeksUntil(intake.eventDate)) { setErr("Pick how long you want the plan to run."); return; }
+    if (!intake.planWeeks) { setErr("Pick how long you want the plan to go."); return; }
     setBusy(true); setErr("");
-    const r = await coachApi("summary", { intake });
+    const r = await coachApi("summary", { intake: withDefaults(intake) });
     setBusy(false);
     if (r.error || !r.summary) { setErr(r.error || "The coach couldn't read that. Try again."); return; }
     setSummary(r.summary); setStep("confirm"); window.scrollTo({ top: 0 });
@@ -488,7 +489,7 @@ export default function AiCoachPage() {
         {step === "confirm" && summary && (
           <div style={{ marginTop: 18 }}>
             {err && <div role="alert" style={{ color: "#FCA5A5", fontSize: 13.5, marginBottom: 12 }}>{err}</div>}
-            <Confirm s={summary} busy={busy} onEdit={() => { setStep("intake"); window.scrollTo({ top: 0 }); }} onConfirm={() => build(summary, intake)} />
+            <Confirm s={summary} busy={busy} onEdit={() => { setStep("intake"); window.scrollTo({ top: 0 }); }} onConfirm={() => build(summary, withDefaults(intake))} />
           </div>
         )}
         {step === "building" && (
