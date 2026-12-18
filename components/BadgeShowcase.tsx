@@ -8,10 +8,41 @@ import { ShinyBadge } from "./ShinyBadge";
 const fmtDate = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : null;
 
-function ringColor(b: DisplayBadge): string {
+export function ringColor(b: DisplayBadge): string {
   if (b.renderType === "progression") return TIER_STYLES[b.tier ?? 1]?.border ?? "#1F5F3F";
   if (b.renderType === "yearly") return "#F472B6";
   return "#A78BFA";
+}
+
+/** Short tier line under a badge: "Gold", "Credential", "2026". */
+export function tierLabel(b: DisplayBadge): string {
+  if (b.renderType === "progression") {
+    const n = TIER_STYLES[b.tier ?? 1]?.name ?? "";
+    return n ? n.charAt(0) + n.slice(1).toLowerCase() : "";
+  }
+  if (b.renderType === "yearly") return b.year ? String(b.year) : "";
+  return "Credential";
+}
+
+/** Trophy-case badge (FIT-90 option C): art inside a tier-colored ring,
+ *  name and tier underneath. */
+export function TrophyBadge({ b, size }: { b: DisplayBadge; size: number }) {
+  const ring = ringColor(b);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, minWidth: 0, width: "100%" }}>
+      <div style={{
+        width: size, height: size, borderRadius: "50%", border: `3px solid ${ring}`, padding: 3,
+        boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", flex: "none",
+      }}>
+        <BadgeArt b={b} size={size - 12} />
+      </div>
+      <div style={{ textAlign: "center", minWidth: 0, maxWidth: "100%" }}>
+        <div style={{ fontSize: 13, fontWeight: 800, color: "#F0F0F0", lineHeight: 1.25,
+          whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.label}</div>
+        <div style={{ fontSize: 11, fontWeight: 700, color: ring, marginTop: 2 }}>{tierLabel(b)}</div>
+      </div>
+    </div>
+  );
 }
 
 /** Badge art (or emoji) at a given size. Art is already a finished round badge. */

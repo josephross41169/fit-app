@@ -13,7 +13,7 @@ import { uploadPhoto } from "@/lib/uploadPhoto";
 import { compressImage } from "@/lib/compressImage";
 import { BADGES, isManualBadge, findManualBadgeFamily, getTierForCount, countEarlyNight } from "@/lib/badges";
 import { BadgeTile } from "@/components/BadgeTile";
-import { BadgeShowcase, BadgeDetailSheet, BadgeArt } from "@/components/BadgeShowcase";
+import { BadgeShowcase, BadgeDetailSheet, TrophyBadge } from "@/components/BadgeShowcase";
 import FlipBadge from "@/components/FlipBadge";
 import { shareBadge } from "@/components/FeedEvents";
 import FollowButton from "@/components/FollowButton";
@@ -4236,7 +4236,7 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
             {/* Header */}
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"22px 28px 16px",borderBottom:`2px solid ${C.purpleMid}`}}>
               <div>
-                <div style={{fontWeight:900,fontSize:20,color:C.text}}>🏆 All Badges</div>
+                <div style={{fontWeight:900,fontSize:20,color:C.text}}>🏆 Trophy Case</div>
                 <div style={{fontSize:12,color:C.sub,marginTop:2}}>
                   {badgesTab === "fitness"
                     ? `${fitnessCount} achievement${fitnessCount === 1 ? "" : "s"} unlocked`
@@ -4281,9 +4281,12 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                     <div style={{fontSize:13}}>Complete fitness milestones to earn badges and unlock achievements</div>
                   </div>
                 ) : (
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(140px,1fr))",gridAutoRows:"1fr",gap:12}}>
-                    {grouped.map(g => <FlipBadge key={g.key} label={g.label} onDetails={() => setBadgeDetailKey(g.key)}
-                      front={<BadgeArt b={g} size={isMobile ? 112 : 128} />}
+                  // Trophy case (FIT-90, option C): rows of badges sitting on
+                  // shelves — 4 across on desktop, 3 on phones. Only earned
+                  // badges are shown. Tap a badge to flip it for details.
+                  <div style={{display:"grid",gridTemplateColumns:`repeat(${isMobile ? 3 : 4},minmax(0,1fr))`,gridAutoRows:"1fr",columnGap:0,rowGap:22}}>
+                    {grouped.map(g => <div key={g.key} style={{display:"grid",minWidth:0,padding:isMobile?"0 4px 12px":"0 8px 14px",borderBottom:"6px solid #1E2A23"}}><FlipBadge label={g.label} onDetails={() => setBadgeDetailKey(g.key)}
+                      front={<TrophyBadge b={g} size={isMobile ? 88 : 104} />}
                       back={(() => {
                       // ── CREDENTIAL: holographic prestige look ──
                       if (g.renderType === "credential") {
@@ -4412,7 +4415,10 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                           />
                         </div>
                       );
-                    })()} />)}
+                    })()} /></div>)}
+                    {/* Fill out the last shelf so it runs the full width */}
+                    {Array.from({ length: (((isMobile ? 3 : 4) - (grouped.length % (isMobile ? 3 : 4))) % (isMobile ? 3 : 4)) }).map((_, i) =>
+                      <div key={`shelf-pad-${i}`} style={{borderBottom:"6px solid #1E2A23"}} />)}
                     {/* Group-challenge completions are intentionally NOT shown
                         here — those belong on the group page, not the personal
                         profile's fitness badges. */}
