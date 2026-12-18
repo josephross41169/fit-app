@@ -2589,7 +2589,9 @@ export default function RivalsPage() {
   const isActive = matchStep === "active" && activeRivalry && user;
 
   // ── AUTH / LOADING GUARDS ──
-  if (authLoading || loading) {
+  // The rivalry data only matters on the (hidden) Rivals / Buddy tabs — don't
+  // make the accountability group or Couples wait for it.
+  if (authLoading || (loading && (pageTab === "rivals" || pageTab === "buddy"))) {
     // Shape-shifting skeleton — matches the rivalry page layout so the
     // user sees the silhouette of what's about to appear instead of a
     // blank screen with a "Loading…" label. Same shimmer style as the
