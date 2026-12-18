@@ -4,7 +4,7 @@
 //   <SongPickerSheet>  search sheet opened by "🎵 Add song" / "Change"
 
 import { useEffect, useRef, useState } from "react";
-import { searchSongs, spotifySearchUrl, type ProfileSong } from "@/lib/music";
+import { searchSongs, trendingSongs, spotifySearchUrl, type ProfileSong } from "@/lib/music";
 
 // One preview plays at a time, app-wide.
 let current: HTMLAudioElement | null = null;
@@ -13,6 +13,18 @@ const listeners = new Set<() => void>();
 function notify() { listeners.forEach(f => f()); }
 function togglePreview(key: string, url: string) {
   if (current && currentKey === key && !current.paused) { current.pause(); notify(); return; }
+  if (current) current.pause();
+  current = new Audio(url);
+  currentKey = key;
+  current.onended = notify;
+  current.onpause = notify;
+  current.play().catch(() => {}).finally(notify);
+  notify();
+}
+/** Start a preview unless it's already playing. Browsers can block sound
+ *  that starts without a tap — then it just stays paused (no error shown). */
+function startPreview(key: string, url: string) {
+  if (current && currentKey === key && !current.paused) return;
   if (current) current.pause();
   current = new Audio(url);
   currentKey = key;
@@ -48,10 +60,17 @@ const linkBtn: React.CSSProperties = {
   border: "1px solid #2E3D33", background: "#141B17", color: "#E8EDE9", whiteSpace: "nowrap",
 };
 
-export function ProfileSongCard({ song, isOwn, onChange, onRemove }: {
+export function ProfileSongCard({ song, isOwn, onChange, onRemove, autoPlay }: {
   song: ProfileSong; isOwn: boolean; onChange?: () => void; onRemove?: () => void;
+  /** Play the preview as soon as the profile opens (other people's profiles). */
+  autoPlay?: boolean;
 }) {
   useEffect(() => () => stopPreview(), []);
+  useEffect(() => {
+    if (!autoPlay || !song.preview) return;
+    const t = setTimeout(() => startPreview(`profile-${song.id}`, song.preview!), 400);
+    return () => clearTimeout(t);
+  }, [autoPlay, song.id, song.preview]);
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12, background: "#161D19", border: "1px solid #2A3A2A",
       borderRadius: 14, padding: 10, marginBottom: 14 }}>
@@ -94,6 +113,13 @@ export function SongPickerSheet({ open, onClose, onPick }: {
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const seq = useRef(0);
+  const [trending, setTrending] = useState<ProfileSong[]>([]);
+  useEffect(() => {
+    if (!open || trending.length) return;
+    let live = true;
+    trendingSongs().then(t => { if (live) setTrending(t.slice(0, 5)); });
+    return () => { live = false; };
+  }, [open, trending.length]);
 
   useEffect(() => { if (!open) { stopPreview(); setQ(""); setResults([]); setErr(""); } }, [open]);
   useEffect(() => {
@@ -133,8 +159,9 @@ export function SongPickerSheet({ open, onClose, onPick }: {
         <div style={{ overflowY: "auto", padding: "0 10px 14px", flex: 1 }}>
           {busy && results.length === 0 && <div style={{ padding: 20, textAlign: "center", color: "#9DB0A6", fontSize: 13 }}>Searching…</div>}
           {err && !busy && <div style={{ padding: 20, textAlign: "center", color: "#9DB0A6", fontSize: 13 }}>{err}</div>}
-          {!q.trim() && <div style={{ padding: 20, textAlign: "center", color: "#6C7F72", fontSize: 13 }}>Pick the song that gets you going. Visitors can play a 30-second preview.</div>}
-          {results.map(s => (
+          {!q.trim() && trending.length > 0 && <div style={{ padding: "4px 8px 2px", fontSize: 11, fontWeight: 800, color: "#4A9D6E", letterSpacing: 0.8, textTransform: "uppercase" }}>🔥 Trending now</div>}
+          {!q.trim() && trending.length === 0 && <div style={{ padding: 20, textAlign: "center", color: "#6C7F72", fontSize: 13 }}>Pick the song that gets you going. Visitors can play a 30-second preview.</div>}
+          {(q.trim() ? results : trending).map(s => (
             <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 12 }}>
               <img src={s.art} alt="" style={{ width: 48, height: 48, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 0 }}>

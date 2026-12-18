@@ -38,6 +38,16 @@ export async function searchSongs(q: string, limit = 15): Promise<ProfileSong[]>
     }));
 }
 
+/** Top songs right now (Apple's most-played chart, via our API). */
+export async function trendingSongs(): Promise<ProfileSong[]> {
+  try {
+    const r = await fetch("/api/music/trending");
+    if (!r.ok) return [];
+    const j = await r.json();
+    return Array.isArray(j.songs) ? j.songs : [];
+  } catch { return []; }
+}
+
 /** Spotify search page for the song (opens the Spotify app on phones). */
 export function spotifySearchUrl(s: { title: string; artist: string }) {
   return `https://open.spotify.com/search/${encodeURIComponent(`${s.title} ${s.artist}`)}`;

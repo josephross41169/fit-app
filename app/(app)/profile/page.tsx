@@ -5153,7 +5153,7 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
             ) : null}
 
             {profileSong ? (
-              <ProfileSongCard song={profileSong} isOwn={isOwn}
+              <ProfileSongCard song={profileSong} isOwn={isOwn} autoPlay={!isOwn}
                 onChange={() => setSongPickerOpen(true)}
                 onRemove={() => { if (confirm("Remove your profile song?")) saveProfileSong(null); }} />
             ) : isOwn ? (
