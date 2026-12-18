@@ -653,7 +653,7 @@ export default function OnboardingPage() {
                 <div style={{ fontSize: 13, color: C.sub, marginTop: 4, lineHeight: 1.45 }}>
                   {crewResult === "matched"
                     ? "We matched you with people on the same goal. Say hi when you're ready."
-                    : "We'll match you with 3–5 people on the same goal and send you a notification when your group is ready."}
+                    : "We're finding your group in the background. Keep using Livelee, and we'll send you a notification as soon as we've matched you with 3–5 people chasing the same goal."}
                 </div>
                 {crewResult === "matched" && (
                   <button onClick={() => { try { sessionStorage.removeItem("ob_step"); } catch {} router.push("/crew"); }} style={{ marginTop: 12, border: "none", borderRadius: 12, padding: "10px 16px", background: C.purple, color: "#fff", fontWeight: 800, cursor: "pointer" }}>Meet your crew ›</button>

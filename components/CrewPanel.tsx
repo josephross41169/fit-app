@@ -87,7 +87,7 @@ export default function CrewPanel() {
           <h1 style={{ fontSize: 26, fontWeight: 900, margin: "10px 0 6px" }}>Finding your crew</h1>
           <p style={{ color: C.sub, fontSize: 14.5, lineHeight: 1.5, maxWidth: 380, margin: "0 auto" }}>
             You&apos;re in the pool for a <strong style={{ color: C.text }}>{crewLabel(data.me.crew_focus === "cardio" ? `cardio:${data.me.crew_cardio_type || "other"}` : data.me.crew_focus)}</strong> group.
-            We&apos;ll match you with 3–5 people and send a notification when it&apos;s ready.
+            We&apos;re pairing you in the background, so you don&apos;t need to stay on this page. We&apos;ll send you a notification as soon as we find 3–5 people chasing the same goal.
           </p>
           <button onClick={stopLooking} disabled={busy} style={{ marginTop: 22, background: "none", border: `1px solid ${C.line}`, color: C.sub, borderRadius: 12, padding: "10px 16px", fontWeight: 700, cursor: "pointer", minHeight: 44 }}>Stop looking</button>
         </div>
