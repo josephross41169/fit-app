@@ -92,48 +92,10 @@ export default function CouplesPanel() {
   }
 
   // ── Loading ────────────────────────────────────────────────────────────────
-  if (loading) {
-    return <div style={{ color: C.sub, textAlign: "center", padding: 40, fontSize: 14 }}>Loading…</div>;
-  }
-
-  // ── State 1: no couple → link up ─────────────────────────────────────────────
-  if (!couple) {
-    return (
-      <div style={{ maxWidth: 460, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 40 }}>💜</div>
-          <div style={{ fontSize: 18, fontWeight: 900, color: C.text, marginTop: 6 }}>Link up as a couple</div>
-          <div style={{ fontSize: 14, color: C.sub, marginTop: 4, lineHeight: 1.5 }}>
-            Pair with your partner to build a fun couple profile and train together.
-          </div>
-        </div>
-
-        <button onClick={handleCreate} disabled={busy}
-          style={{ background: `linear-gradient(135deg, ${C.pink}, ${C.purple})`, border: "none", borderRadius: 16, padding: "16px 20px", color: "#fff", fontWeight: 900, fontSize: 15, cursor: "pointer" }}>
-          {busy ? "Creating…" : "💌 Create an invite code"}
-        </button>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 10, color: C.sub, fontSize: 12 }}>
-          <div style={{ flex: 1, height: 1, background: C.border }} /> or <div style={{ flex: 1, height: 1, background: C.border }} />
-        </div>
-
-        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 800, color: C.purpleLt, marginBottom: 8 }}>Got your partner's code?</div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <input value={acceptCode} onChange={e => setAcceptCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6))}
-              placeholder="ENTER CODE" style={{ ...iStyle, fontWeight: 800, letterSpacing: 3, fontFamily: "monospace" }} />
-            <button onClick={handleAccept} disabled={acceptCode.trim().length < 4 || busy}
-              style={{ background: acceptCode.trim().length < 4 || busy ? "#3A2D5C" : `linear-gradient(135deg, ${C.pink}, ${C.purple})`, border: "none", borderRadius: 10, padding: "0 18px", color: "#fff", fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
-              {busy ? "…" : "Link"}
-            </button>
-          </div>
-        </div>
-
-        {error && <div style={{ color: "#FCA5A5", fontSize: 13, textAlign: "center" }}>{error}</div>}
-      </div>
-    );
-  }
-
+  // Linking with a code is retired: couples now start from "Start a couples
+  // challenge" (invite someone on Livelee, or share an App Store link). This
+  // panel only shows for couples who already linked the old way.
+  if (loading || !couple) return null;
   // ── State 2: pending → waiting for partner ───────────────────────────────────
   if (couple.status === "pending") {
     return (

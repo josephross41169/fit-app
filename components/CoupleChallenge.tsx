@@ -309,7 +309,22 @@ export default function CoupleChallenge() {
           onDone={async () => { await api("cc_cancel", { id: cur.id }); load(); }} />
       )}
 
-      {showStart && (
+      {showStart && !cur && (
+        <div style={{ textAlign: "center", padding: "18px 6px 6px" }}>
+          <div style={{ fontSize: 44 }}>💞</div>
+          <div style={{ fontSize: 22, fontWeight: 900, marginTop: 6 }}>Train together as a couple</div>
+          <div style={{ fontSize: 14, color: G.sub, marginTop: 6, lineHeight: 1.5, maxWidth: 400, marginLeft: "auto", marginRight: "auto" }}>
+            New cardio, strength and wellness tasks every day for 7–30 days. Your logs check them off, and you finish with a photo collage of your journey.
+          </div>
+          <button onClick={() => setShowSetup(true)} style={{ marginTop: 18, width: "100%", maxWidth: 420, padding: "16px 0", borderRadius: 16, border: "none", cursor: "pointer",
+            background: "linear-gradient(135deg, #EC4899, #1F5F3F)", color: "#fff", fontWeight: 900, fontSize: 16 }}>
+            💞 Start a couples challenge
+          </button>
+          <div style={{ fontSize: 12.5, color: G.sub, marginTop: 10 }}>Invite your partner on Livelee, or send them a link to download the app.</div>
+        </div>
+      )}
+
+      {showStart && cur && (
         <button onClick={() => setShowSetup(true)} style={{ ...sec, width: "100%", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", gap: 12, color: G.text }}>
           <span style={{ width: 44, height: 44, borderRadius: 12, background: G.green, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>💞</span>
           <span style={{ flex: 1, minWidth: 0 }}>
@@ -646,8 +661,32 @@ function Setup({ onClose, onSent }: { onClose: () => void; onSent: () => void })
   const [partner, setPartner] = useState<U | null>(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [found, setFound] = useState<U[] | null>(null);
+  const [linkNote, setLinkNote] = useState("");
   useEffect(() => { api("cc_following").then(r => setPeople(r.users || [])); }, []);
-  const list = (people || []).filter(u => !q.trim() || `${u.full_name || ""} ${u.username}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8);
+  // Typing searches everyone on Livelee (not just people you follow).
+  useEffect(() => {
+    const term = q.trim().replace(/[%,()*\\]/g, "");
+    if (term.length < 2) { setFound(null); return; }
+    let live = true;
+    const t = setTimeout(async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data } = await (supabase.from("users") as any).select("id, username, full_name, avatar_url")
+        .or(`username.ilike.%${term}%,full_name.ilike.%${term}%`).limit(12);
+      if (live) setFound(((data || []) as U[]).filter(u => u.id !== user?.id));
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [q]);
+  const list = (found ?? (people || [])).filter(u => found || !q.trim() || `${u.full_name || ""} ${u.username}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8);
+  async function shareLink() {
+    const url = "https://liveleeapp.com/open?invite=couples";
+    const text = `Let's do a couples challenge on Livelee 💞 Download the app and find me there: ${url}`;
+    try {
+      if (navigator.share) { await navigator.share({ title: "Couples challenge on Livelee", text, url }); setLinkNote("Shared! Once they join, search their name above to send the challenge."); return; }
+    } catch { return; }
+    try { await navigator.clipboard.writeText(text); setLinkNote("Link copied. Send it to your partner, then search their name above once they join."); }
+    catch { setLinkNote(url); }
+  }
   const lbl: React.CSSProperties = { fontSize: 11.5, fontWeight: 800, color: G.sub, letterSpacing: ".05em", textTransform: "uppercase", margin: "16px 0 7px" };
   const seg = (on: boolean): React.CSSProperties => ({ textAlign: "center", padding: "10px 2px", borderRadius: 12, border: `1.5px solid ${on ? G.accent : G.border}`, background: on ? "#1A3326" : G.card, color: G.text, fontSize: 13.5, fontWeight: 700, cursor: "pointer" });
   const box = (on: boolean) => <span style={{ marginLeft: "auto", width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? G.accent : "#3A4A40"}`, background: on ? G.accent : "transparent", color: "#fff", fontSize: 12, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>{on ? "✓" : ""}</span>;
@@ -692,11 +731,11 @@ function Setup({ onClose, onSent }: { onClose: () => void; onSent: () => void })
         </div>
       ) : (
         <>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search people you follow"
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search anyone on Livelee"
             style={{ width: "100%", boxSizing: "border-box", background: G.card, border: `1.5px solid ${G.border}`, borderRadius: 12, padding: "11px 12px", color: G.text, fontSize: 14, outline: "none" }} />
           <div style={{ marginTop: 6 }}>
             {people === null ? <div style={{ fontSize: 13, color: G.sub, padding: 8 }}>Loading…</div>
-              : list.length === 0 ? <div style={{ fontSize: 13, color: G.sub, padding: 8 }}>{people.length ? "No one matches that." : "Follow your partner first, then invite them here."}</div>
+              : list.length === 0 ? <div style={{ fontSize: 13, color: G.sub, padding: 8 }}>{q.trim() ? "No one matches that. Not on Livelee yet? Send them a link below." : "Search your partner's name or @username."}</div>
               : list.map(u => (
                 <div key={u.id} onClick={() => setPartner(u)} role="button" style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 4px", borderBottom: `1px solid ${G.line}`, cursor: "pointer" }}>
                   <Avatar u={u} size={30} /><div style={{ minWidth: 0 }}><div style={{ fontSize: 14 }}>{nameOf(u)}</div><div style={{ fontSize: 12, color: G.sub }}>@{u.username}</div></div>
@@ -706,6 +745,14 @@ function Setup({ onClose, onSent }: { onClose: () => void; onSent: () => void })
         </>
       )}
       <div style={{ fontSize: 12, color: G.sub, marginTop: 12 }}>They'll get a notification. The challenge starts at 12:00 AM after they accept.</div>
+      {!partner && (
+        <div style={{ marginTop: 16, padding: 14, borderRadius: 14, border: `1.5px dashed ${G.border}`, background: G.card }}>
+          <div style={{ fontWeight: 800, fontSize: 14 }}>Partner not on Livelee yet?</div>
+          <div style={{ fontSize: 12.5, color: G.sub, marginTop: 3, lineHeight: 1.45 }}>Send them a link to download the app. Once they sign up, search their name here to send the challenge.</div>
+          <button onClick={shareLink} style={{ ...btn(false), marginTop: 10 }}>🔗 Send a download link</button>
+          {linkNote && <div style={{ fontSize: 12.5, color: G.light, marginTop: 8, overflowWrap: "anywhere" }}>{linkNote}</div>}
+        </div>
+      )}
     </Sheet>
   );
 }

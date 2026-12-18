@@ -16,6 +16,7 @@ const PLAY_STORE = "";
 export default function OpenInAppPage() {
   const [to, setTo] = useState("/recap");
   const [platform, setPlatform] = useState<"ios" | "android" | "web">("web");
+  const [invite, setInvite] = useState(false);
 
   useEffect(() => {
     let dest = "/recap";
@@ -24,6 +25,7 @@ export default function OpenInAppPage() {
       if (/^\/[A-Za-z0-9/_-]*$/.test(q)) dest = q;
     } catch {}
     setTo(dest);
+    try { setInvite(new URLSearchParams(window.location.search).get("invite") === "couples"); } catch {}
     const ua = navigator.userAgent || "";
     const p = /iPhone|iPad|iPod/i.test(ua) || ((navigator as any).maxTouchPoints > 1 && /Macintosh/.test(ua)) ? "ios" : /Android/i.test(ua) ? "android" : "web";
     setPlatform(p);
@@ -39,9 +41,9 @@ export default function OpenInAppPage() {
     <div style={{ minHeight: "100vh", background: "#0D0D0D", color: "#F0F0F0", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, fontFamily: "inherit" }}>
       <div style={{ width: "100%", maxWidth: 400, textAlign: "center" }}>
         <img src="/logo-icon.svg" alt="" width={64} height={64} style={{ borderRadius: 16 }} />
-        <div style={{ fontWeight: 900, fontSize: 26, marginTop: 14 }}>See the full recap on Livelee</div>
+        <div style={{ fontWeight: 900, fontSize: 26, marginTop: 14 }}>{invite ? "You're invited to a couples challenge 💞" : "See the full recap on Livelee"}</div>
         <div style={{ color: "#9CA3AF", fontSize: 14, fontWeight: 700, marginTop: 8, lineHeight: 1.5 }}>
-          Track workouts, cardio and wellness, and get your own monthly recap.
+          {invite ? "Get Livelee, make your account, and your partner can send you the challenge." : "Track workouts, cardio and wellness, and get your own monthly recap."}
         </div>
         {platform === "android" && (
           <a href={`livelee:/${to}`} style={{ ...btn, marginTop: 22, background: "linear-gradient(135deg,#1F5F3F,#4A9D6E)", color: "#fff" }}>Open in the Livelee app</a>
