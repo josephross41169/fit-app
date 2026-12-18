@@ -84,10 +84,10 @@ const tabs: Tab[] = [
     ),
   },
   {
-    href: "/rivals", label: "Rivals", slot: "more",
+    href: "/rivals", label: "Connect", slot: "more",
     icon: (active) => (
       <div style={{ width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center", fontSize: active ? 18 : 16, filter: active ? "none" : "grayscale(0.4)" }}>
-        ⚔️
+        🤝
       </div>
     ),
   },

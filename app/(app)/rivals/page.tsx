@@ -1,5 +1,6 @@
 "use client";
 
+import CrewPanel from "@/components/CrewPanel";
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -2422,12 +2423,15 @@ export default function RivalsPage() {
   // Top-level page tab — Rivals (1v1 matchmaking, 7 days) vs
   // Workout Buddy (cooperative 2-week shared challenge). Same matchmaking
   // skeleton but the buddy outcome is win-together rather than head-to-head.
-  const [pageTab, setPageTab] = useState<"rivals" | "buddy" | "couples">("rivals");
+  // This page is now "Connect": just the accountability group (crew) and
+  // Couples. Rivals and Workout Buddy are hidden for now (their code stays
+  // below so they can come back later).
+  const [pageTab, setPageTab] = useState<"crew" | "couples" | "rivals" | "buddy">("crew");
   // Deep link: /rivals?tab=couples (couples challenge notifications)
   useEffect(() => {
     try {
       const t = new URLSearchParams(window.location.search).get("tab");
-      if (t === "couples" || t === "buddy") setPageTab(t);
+      if (t === "couples") setPageTab("couples");
     } catch {}
   }, []);
 
@@ -2640,7 +2644,7 @@ export default function RivalsPage() {
   if (!user) {
     return (
       <div style={{ background: "#0E1311", minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, padding: 24 }}>
-        <div style={{ color: "#F0F0F0", fontSize: 18, fontWeight: 800 }}>Sign in to find a rival</div>
+        <div style={{ color: "#F0F0F0", fontSize: 18, fontWeight: 800 }}>Sign in to connect</div>
         <Link href="/login" style={{ background: "#1F5F3F", color: "#fff", padding: "10px 24px", borderRadius: 12, fontWeight: 800, textDecoration: "none" }}>Log in</Link>
       </div>
     );
@@ -2678,10 +2682,12 @@ export default function RivalsPage() {
             >←</button>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 900, fontSize: 22, color: "#F0F0F0", letterSpacing: -0.5 }}>
-                {pageTab === "couples" ? "💜 Couples" : pageTab === "buddy" ? "🤝 Workout Buddy" : "⚔️ Rivals"}
+                🤝 Connect
               </div>
               <div style={{ fontSize: 12, color: "#9CA3AF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {pageTab === "couples"
+                {pageTab === "crew"
+                  ? "Your accountability group"
+                  : pageTab === "couples"
                   ? "You & your partner 💕"
                   : pageTab === "buddy"
                   ? "Team up · 14-day shared challenge"
@@ -2705,8 +2711,7 @@ export default function RivalsPage() {
               Connect page tab pattern. */}
           <div style={{ display: "flex", gap: 6, padding: 4, background: "#161D19", borderRadius: 12, border: "1px solid #1E3D34" }}>
             {([
-              { k: "rivals", label: "⚔️ Rivals", desc: "1v1 · 7 days" },
-              { k: "buddy",  label: "🤝 Workout Buddy", desc: "Team · 14 days" },
+              { k: "crew",    label: "🫂 Accountability group", desc: "3–5 people, same goal" },
               { k: "couples", label: "💜 Couples", desc: "You & your partner" },
             ] as const).map(t => (
               <button
@@ -2735,7 +2740,9 @@ export default function RivalsPage() {
           </div>
         )}
 
-        {pageTab === "couples" ? (
+        {pageTab === "crew" ? (
+          <CrewPanel />
+        ) : pageTab === "couples" ? (
           <><CoupleChallenge /><CouplesPanel /></>
         ) : pageTab === "buddy" ? (
           <BuddyPanel userId={user.id} />
