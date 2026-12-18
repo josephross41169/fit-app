@@ -320,17 +320,15 @@ Days logged: ${daysLogged}
 Hitting protein goal: ${proteinPct}% of days
 Hitting calorie goal: ${caloriePct}% of days`;
 
-      const res=await fetch("https://api.anthropic.com/v1/messages",{
+      void prompt;
+      const { data: { session } } = await supabase.auth.getSession();
+      const res=await fetch("/api/ai/nutrition-insight",{
         method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({
-          model:"claude-sonnet-4-20250514",
-          max_tokens:200,
-          messages:[{role:"user",content:prompt}]
-        })
+        headers:{"Content-Type":"application/json",...(session?.access_token?{Authorization:`Bearer ${session.access_token}`}:{})},
+        body:JSON.stringify({ goals, avgCal, avgProt, avgCarbs, avgFat, daysLogged, proteinPct, caloriePct })
       });
       const data=await res.json();
-      setAnalysis(data.content?.[0]?.text||"Could not generate analysis.");
+      setAnalysis(data.text||"Could not generate analysis. Try again in a minute.");
     }catch{setAnalysis("Analysis unavailable right now.");}
     setLoading(false);
     setRan(true);

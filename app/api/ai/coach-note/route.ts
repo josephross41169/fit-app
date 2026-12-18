@@ -105,8 +105,11 @@ export async function POST(req: NextRequest) {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        max_tokens: 200,
+        // Sonnet 4.5 was retired Nov 30, 2026. Sonnet 5.5 thinks by default and
+        // thinking counts toward max_tokens, so leave room; low effort keeps it cheap.
+        model: "claude-sonnet-5-5",
+        max_tokens: 1500,
+        output_config: { effort: "low" },
         system:
           "You are a friendly fitness companion writing ONE private note (2-3 sentences, max 60 words) reflecting on the user's PAST WEEK of activity. Frame it as a look back at their week. Be warm and observational. Point out at most ONE pattern — especially gaps in LOGGING (e.g. dinners never logged makes their nutrition picture incomplete) — framed as a logging observation, never as a judgment about their eating or body. Never give medical, diet, or training prescriptions. Never mention calories, weight loss, or deficiency. No greetings, no sign-off, no emojis.",
         messages: [{ role: "user", content: summary }],

@@ -28,8 +28,9 @@ const PER_USER_DAILY_LIMIT = 3;
 
 // $3/M input, $15/M output for Sonnet 4.5 → cost in cents (always round up)
 function estimateCostCents(inputTokens: number, outputTokens: number): number {
-  const inputCost = (inputTokens / 1_000_000) * 300;
-  const outputCost = (outputTokens / 1_000_000) * 1500;
+  // Sonnet 5.5: $2 in / $10 out per million tokens (in cents: 200 / 1000).
+  const inputCost = (inputTokens / 1_000_000) * 200;
+  const outputCost = (outputTokens / 1_000_000) * 1000;
   return Math.ceil(inputCost + outputCost);
 }
 
@@ -121,8 +122,11 @@ If the image does not show food, respond with: {"error":"no_food"}`;
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-5-20250929",
-        max_tokens: 600,
+        // Sonnet 4.5 was retired Nov 30, 2026 → Sonnet 5.5 (thinking counts
+        // toward max_tokens, so leave room).
+        model: "claude-sonnet-5-5",
+        max_tokens: 3000,
+        output_config: { effort: "low" },
         messages: [{
           role: "user",
           content: [
@@ -162,7 +166,8 @@ If the image does not show food, respond with: {"error":"no_food"}`;
     });
 
     // Parse the model's JSON. Strip code fences defensively in case it added them.
-    const text = data.content?.[0]?.text || "";
+    // Sonnet 5.5 can return thinking blocks first — read the text blocks.
+    const text = (data.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("") || "";
     let parsed: any = null;
     try {
       const cleaned = text.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
