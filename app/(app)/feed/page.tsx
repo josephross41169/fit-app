@@ -1,4 +1,5 @@
 "use client";
+import { PlaylistEmbed } from "@/components/WorkoutPlaylist";
 import { tidyNum } from "@/lib/fmtNum";
 import { fmtTimedSec } from "@/lib/timedFormat";
 import { useState, useRef, useEffect, useMemo, useCallback, memo, Fragment } from "react";
@@ -749,6 +750,11 @@ function SideWorkout({ workout }: { workout: NonNullable<Post["workout"]> }) {
         </div>
       )}
       <PhotoLightbox url={lightbox} onClose={() => setLightbox(null)} />
+      {(workout as any).playlistUrl && (
+        <div style={{ background:"#0E1311", padding:"8px 10px", borderBottom:`1px solid ${C.darkBorder}` }}>
+          <PlaylistEmbed url={(workout as any).playlistUrl} compact />
+        </div>
+      )}
       {/* Always-visible summary strip — shows top exercises AND cardio inline
           so the collapsed card actually communicates what was done. Mobile users
           rarely tap to expand, so this is the primary information surface. */}
@@ -3118,6 +3124,7 @@ export default function FeedPage() {
         })) : [],
         notes: wl.notes,
         photoUrls: normalizePhotoUrls(wl.photo_url, wl.media_url, wl.media_urls),
+        playlistUrl: entry._workoutLogs.map((l: any) => l.playlist_url).find(Boolean) || null,
         // PR badge — set by /api/db detect_prs_from_log when this workout
         // beat the user's prior all-time max for any exercise. Drives the
         // "🏆 PR" pill on the feed card header.

@@ -1,4 +1,7 @@
 "use client";
+import { ProfileSongCard, AddSongButton, SongPickerSheet } from "@/components/ProfileSong";
+import { PlaylistEmbed } from "@/components/WorkoutPlaylist";
+import { asProfileSong, type ProfileSong as ProfileSongT } from "@/lib/music";
 import { tidyNum } from "@/lib/fmtNum";
 import { categoryForExercise } from "@/lib/workoutStats";
 import ShareCardSheet from "@/components/ShareCardSheet";
@@ -1473,7 +1476,11 @@ function DayCard({day, workoutLogId, nutritionLogIds, wellnessLogIds, onDelete, 
             </div>}
           </div>
           );
-        })}</>) : (
+        })}
+        {/* Workout playlist(s) the user attached (FIT-89) */}
+        {(((day as any).playlistUrls || []) as string[]).map((u) => (
+          <div key={u} style={{marginBottom:10}}><PlaylistEmbed url={u} compact /></div>
+        ))}</>) : (
           <div style={{borderRadius:18,padding:24,textAlign:"center",background:"#111811",border:"2px solid #2A3A2A",marginBottom:20}}>
             <div style={{fontSize:34,marginBottom:8}}>😴</div>
             <div style={{fontSize:15,fontWeight:600,color:C.sub,marginBottom:12}}>No workout logged</div>
@@ -2435,6 +2442,7 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
         // first one's photo hid photos added to the others.
         photoUrls: Array.from(new Set([...sortedWorkouts, ...wellnessLogs].map((l: any) => l.photo_url).filter(Boolean))),
         workoutPhotoUrls: Array.from(new Set(sortedWorkouts.map((l: any) => l.photo_url).filter(Boolean))),
+        playlistUrls: Array.from(new Set(sortedWorkouts.map((l: any) => l.playlist_url).filter(Boolean))),
         _date: date.getTime(),
       };
     });
@@ -2605,6 +2613,24 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
   // FIT-61: tapping a goal opens a detail panel showing full progress and how
   // much time is left until its deadline (window_end).
   const [goalDetail, setGoalDetail] = useState<any | null>(null);
+  // Profile song (FIT-89). Stored in users.profile_song (jsonb).
+  const [profileSong, setProfileSong] = useState<ProfileSongT | null>(null);
+  const [songPickerOpen, setSongPickerOpen] = useState(false);
+  useEffect(() => {
+    if (!viewUserId) return;
+    setProfileSong(null);
+    (supabase as any).from('users').select('profile_song').eq('id', viewUserId).single()
+      .then(({ data }: any) => setProfileSong(asProfileSong(data?.profile_song)), () => {});
+  }, [viewUserId]);
+  const saveProfileSong = async (song: ProfileSongT | null) => {
+    if (!user) return;
+    const prev = profileSong;
+    setProfileSong(song);
+    const { error } = await (supabase as any).from('users').update({ profile_song: song }).eq('id', user.id);
+    if (error) { setProfileSong(prev); alert("Couldn't save your song. Try again."); return; }
+    setSongPickerOpen(false);
+  };
+
   // Inline bio editing (owner only): click the bio to edit it in place.
   const [bioEditing, setBioEditing] = useState(false);
   const [bioDraft, setBioDraft] = useState("");
@@ -5125,6 +5151,15 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
                 {profile.bio || "Add a bio — tap to write something about yourself"}
               </div>
             ) : null}
+
+            {profileSong ? (
+              <ProfileSongCard song={profileSong} isOwn={isOwn}
+                onChange={() => setSongPickerOpen(true)}
+                onRemove={() => { if (confirm("Remove your profile song?")) saveProfileSong(null); }} />
+            ) : isOwn ? (
+              <AddSongButton onClick={() => setSongPickerOpen(true)} />
+            ) : null}
+            {isOwn && <SongPickerSheet open={songPickerOpen} onClose={() => setSongPickerOpen(false)} onPick={(s) => saveProfileSong(s)} />}
 
             <div style={{display:"flex",alignItems:"stretch",gap:0,marginBottom:14,borderRadius:16,overflow:"hidden",border:"1px solid #2A3A2A"}}>
               {[

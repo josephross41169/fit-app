@@ -1,4 +1,5 @@
 "use client";
+import { PlaylistField } from "@/components/WorkoutPlaylist";
 import { fmtTimedSec, splitTimedSec, joinTimedSec } from "@/lib/timedFormat";
 import { friendlyNetError } from "@/lib/fetchTimeout";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -866,6 +867,8 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
   const [woPhoto, setWoPhoto] = useState<string | null>(null);
   // "Outdoors" switch — counts toward outdoor challenge tasks (75 Hard).
   const [woOutdoor, setWoOutdoor] = useState(false);
+  // Spotify / Apple Music / YouTube link shown on the workout card (FIT-89).
+  const [woPlaylist, setWoPlaylist] = useState("");
 
   // Combined-workout toggles — when on, the form shows BOTH a cardio block
   // and an exercises block in the same workout entry. Lets users log
@@ -2012,6 +2015,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
         if (muscleGroups.length > 0) insertWorkoutRow.muscle_groups = muscleGroups;
         if (taggedIds.length > 0) insertWorkoutRow.tagged_user_ids = taggedIds;
         if (woOutdoor) insertWorkoutRow.is_outdoor = true;
+        if (woPlaylist) insertWorkoutRow.playlist_url = woPlaylist;
         // Adding to an existing workout without a new photo: keep its old photo.
         if (todayLogId && !woPhotoUrl) delete insertWorkoutRow.photo_url;
         let res;
@@ -2032,6 +2036,10 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
             delete insertWorkoutRow.is_outdoor;
             res = await (supabase as any).from('activity_logs').update(insertWorkoutRow).eq('id', todayLogId).select('id').single();
           }
+          if (res.error && /playlist_url/i.test(res.error.message || '')) {
+            delete insertWorkoutRow.playlist_url;
+            res = await (supabase as any).from('activity_logs').update(insertWorkoutRow).eq('id', todayLogId).select('id').single();
+          }
         } else {
           res = await supabase.from('activity_logs').insert(insertWorkoutRow).select('id').single();
           // Graceful fallback if the migration hasn't been run yet
@@ -2045,6 +2053,10 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
           }
           if (res.error && /is_outdoor/i.test(res.error.message || '')) {
             delete insertWorkoutRow.is_outdoor;
+            res = await supabase.from('activity_logs').insert(insertWorkoutRow).select('id').single();
+          }
+          if (res.error && /playlist_url/i.test(res.error.message || '')) {
+            delete insertWorkoutRow.playlist_url;
             res = await supabase.from('activity_logs').insert(insertWorkoutRow).select('id').single();
           }
         }
@@ -3190,7 +3202,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
     setWoType(""); setWoNotes(""); setWoDate(""); setWoTime("");
     setWoDuration(""); setWoDurationSec(""); setWoCategory("lifting");
     setOtherTypeDuration(""); setOtherTypeDurationSec("");
-    setWoPhoto(null); setWoOutdoor(false); setWorkoutTaggedUsers([]); setTaggedBusinesses([]);
+    setWoPhoto(null); setWoOutdoor(false); setWoPlaylist(""); setWorkoutTaggedUsers([]); setTaggedBusinesses([]);
     setLoadedPlanLabel(null);
     setMuscleGroups([]);
     setMainMode("log"); setLogTab("workout"); setWoSection(null); setFunnel(showPicker ? "muscles" : "form");
@@ -3743,6 +3755,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
                     <input type="file" accept="image/*" style={{ display: "none" }} onChange={e => loadPhoto(e, setWoPhoto)} />
                   </label>
                 )}
+                <PlaylistField value={woPlaylist} onChange={setWoPlaylist} boxStyle={{ borderColor: C.greenMid, background: C.white }} />
                 <SaveErrorBanner />
                 <PrivacyToggle />
                 <button onClick={handleSave} disabled={loading}
