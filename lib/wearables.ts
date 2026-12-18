@@ -347,9 +347,9 @@ export async function disconnect(userId: string, p: Provider) {
 // ── OAuth return page (shared by both providers' callback routes) ────────────
 // After connecting, the website goes back to Settings; the phone app is
 // reopened through the livelee:// link (the sign-in happened in Safari).
-function finishedPage(p: Provider, native: boolean, status: "connected" | "cancelled" | "error") {
+function finishedPage(p: Provider, native: boolean, status: "connected" | "cancelled" | "error", page: "settings" | "onboarding" = "settings") {
   const name = PROVIDER_NAMES[p];
-  const target = native ? `livelee://settings?${p}=${status}` : `${SITE}/settings?${p}=${status}`;
+  const target = native ? `livelee://${page}?${p}=${status}` : `${SITE}/${page}?${p}=${status}`;
   const ok = status === "connected";
   const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Livelee</title>
 <body style="background:#0E1311;color:#F0F0F0;font-family:-apple-system,system-ui,sans-serif;text-align:center;padding:60px 24px">
@@ -363,13 +363,19 @@ function finishedPage(p: Provider, native: boolean, status: "connected" | "cance
 export async function handleCallback(p: Provider, sp: URLSearchParams): Promise<Response> {
   const code = sp.get("code"), state = sp.get("state");
   let native = false;
+  // People connecting during signup go back to the setup flow, not Settings.
+  let page: "settings" | "onboarding" = "settings";
   if (state) {
     try {
-      const { data } = await admin().from("oauth_states").select("native").eq("state", state).maybeSingle();
+      const { data } = await admin().from("oauth_states").select("native, user_id").eq("state", state).maybeSingle();
       native = !!data?.native;
+      if (data?.user_id) {
+        const { data: u } = await admin().from("users").select("onboarded").eq("id", data.user_id).maybeSingle();
+        if (u && u.onboarded !== true) page = "onboarding";
+      }
     } catch {}
   }
-  if (!code || !state || sp.get("error")) return finishedPage(p, native, "cancelled");
+  if (!code || !state || sp.get("error")) return finishedPage(p, native, "cancelled", page);
   try {
     const r = await finishAuth(p, code, state);
     const { data: conn } = await admin().from("wearable_connections").select("*").eq("user_id", r.userId).eq("provider", p).maybeSingle();
@@ -377,9 +383,9 @@ export async function handleCallback(p: Provider, sp: URLSearchParams): Promise<
       try { if (p === "garmin") await garminBackfill(conn); else await syncWhoop(conn); }
       catch (e) { console.error(`[${p}] first sync`, e); }
     }
-    return finishedPage(p, r.native, "connected");
+    return finishedPage(p, r.native, "connected", page);
   } catch (e) {
     console.error(`[${p}] callback`, e);
-    return finishedPage(p, native, "error");
+    return finishedPage(p, native, "error", page);
   }
 }

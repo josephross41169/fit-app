@@ -9,7 +9,8 @@ import { sendPushToUser } from '@/lib/pushServer';
 import { XP_FOR_NEXT, type Level } from '@/lib/tiers';
 import * as GCH from '@/lib/groupChallenges';
 import * as CC from '@/lib/coupleChallenges';
-import * as GBD from '@/lib/groupBadgeDefs';
+import * as GBD from '@/lib/groupBadgeDefs'
+import * as CREW from '@/lib/crew';
 
 // Mark as dynamic to avoid static collection at build time
 export const dynamic = 'force-dynamic';
@@ -3869,6 +3870,93 @@ async function handlePOST(req: NextRequest) {
       const detail = g.target ? `Goal: ${Number(g.target).toLocaleString()}${unit ? ' ' + unit : ''}${by}` : null;
       await admin.from('feed_events').insert({ user_id: cid, kind: 'goal', ref_id: g.id, title: g.title, emoji: g.emoji || '🎯', detail });
       return NextResponse.json({ ok: true });
+    }
+
+    // ── Accountability groups ("crews") ─────────────────────────────────────
+    // People opt in during signup (users.crew_opt_in / crew_focus /
+    // crew_cardio_type). crew_join_pool puts the caller in a crew of 3–5 with
+    // the same focus (and the same cardio type, so swimmers match swimmers):
+    // first an open crew with room, otherwise a new crew from everyone waiting.
+    // Everyone in the crew gets a notification. Nobody else sees who's waiting.
+    if (action === 'crew_join_pool' || action === 'crew_get') {
+      const cid = await callerId(req);
+      if (!cid) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+      const loadCrew = async (crewId: string) => {
+        const { data: crew } = await admin.from('crews').select('*').eq('id', crewId).maybeSingle();
+        const { data: mem } = await admin.from('crew_members').select('user_id, joined_at').eq('crew_id', crewId).is('left_at', null);
+        const ids = (mem || []).map((m: any) => m.user_id);
+        const { data: us } = ids.length ? await admin.from('users').select('id, username, full_name, avatar_url, city').in('id', ids) : { data: [] as any[] };
+        return { crew, members: (mem || []).map((m: any) => ({ ...m, user: (us || []).find((u: any) => u.id === m.user_id) || null })) };
+      };
+      const myActive = async () => {
+        const { data } = await admin.from('crew_members').select('crew_id, crews!inner(status)').eq('user_id', cid).is('left_at', null).eq('crews.status', 'active').limit(1);
+        return (data && data[0]?.crew_id) || null;
+      };
+
+      const current = await myActive();
+      if (action === 'crew_get') {
+        const { data: me } = await admin.from('users').select('crew_opt_in, crew_focus, crew_cardio_type').eq('id', cid).maybeSingle();
+        if (!current) return NextResponse.json({ crew: null, members: [], me });
+        return NextResponse.json({ ...(await loadCrew(current)), me });
+      }
+      if (current) return NextResponse.json({ crewId: current, already: true });
+
+      const { data: me } = await admin.from('users').select('id, full_name, username, city, crew_opt_in, crew_focus, crew_cardio_type').eq('id', cid).maybeSingle();
+      if (!me?.crew_opt_in) return NextResponse.json({ waiting: false, optedIn: false });
+      const key = CREW.crewKey(me.crew_focus, me.crew_cardio_type);
+      if (!key) return NextResponse.json({ waiting: false, optedIn: false });
+
+      const notify = async (userIds: string[], crewId: string, body: string, fromId: string) => {
+        for (const uid of userIds) {
+          try {
+            await admin.from('notifications').insert({ user_id: uid, from_user_id: fromId, type: 'crew_matched', reference_id: crewId, body, read: false });
+          } catch {}
+          sendPushToUser(uid, { title: 'Livelee', body, url: '/crew', tag: `crew:${crewId}` });
+        }
+      };
+
+      // 1) An open crew with the same key and room (newest first).
+      const { data: open } = await admin.from('crews').select('id, created_at').eq('crew_key', key).eq('status', 'active').order('created_at', { ascending: false }).limit(20);
+      for (const c of open || []) {
+        const { count } = await admin.from('crew_members').select('user_id', { count: 'exact', head: true }).eq('crew_id', c.id).is('left_at', null);
+        if ((count || 0) > 0 && (count || 0) < CREW.CREW_MAX) {
+          const { data: existing } = await admin.from('crew_members').select('user_id').eq('crew_id', c.id).is('left_at', null);
+          await admin.from('crew_members').insert({ crew_id: c.id, user_id: cid });
+          const label = CREW.crewLabel(key);
+          await notify([cid], c.id, `You're in a ${label} accountability group! Meet your crew 🤝`, cid);
+          await notify((existing || []).map((m: any) => m.user_id), c.id, `${me.full_name || 'Someone new'} joined your ${label} crew 👋`, cid);
+          return NextResponse.json({ crewId: c.id, joined: 'existing' });
+        }
+      }
+
+      // 2) Everyone else waiting with the same answers (not already in a crew).
+      let q = admin.from('users').select('id, city, created_at').eq('crew_opt_in', true).eq('crew_focus', me.crew_focus).neq('id', cid).limit(60);
+      if (me.crew_focus === 'cardio') q = q.eq('crew_cardio_type', me.crew_cardio_type || 'other');
+      const { data: pool } = await q;
+      const poolIds = (pool || []).map((u: any) => u.id);
+      let busy = new Set<string>();
+      if (poolIds.length) {
+        const { data: inCrews } = await admin.from('crew_members').select('user_id, crews!inner(status)').in('user_id', poolIds).is('left_at', null).eq('crews.status', 'active');
+        busy = new Set((inCrews || []).map((m: any) => m.user_id));
+      }
+      const myCity = String(me.city || '').split(',')[0].trim().toLowerCase();
+      const free = (pool || []).filter((u: any) => !busy.has(u.id))
+        // Same city first, then whoever has waited longest.
+        .sort((a: any, b: any) => {
+          const ac = myCity && String(a.city || '').toLowerCase().startsWith(myCity) ? 0 : 1;
+          const bc = myCity && String(b.city || '').toLowerCase().startsWith(myCity) ? 0 : 1;
+          return ac - bc || String(a.created_at).localeCompare(String(b.created_at));
+        });
+      if (free.length + 1 < CREW.CREW_MIN) return NextResponse.json({ waiting: true });
+
+      const picks = [cid, ...free.slice(0, CREW.CREW_MAX - 1).map((u: any) => u.id)];
+      const label = CREW.crewLabel(key);
+      const { data: crew, error: cErr } = await admin.from('crews').insert({ crew_key: key, focus: me.crew_focus, cardio_type: me.crew_focus === 'cardio' ? (me.crew_cardio_type || 'other') : null, name: `${label} Crew`, status: 'active' }).select('id').single();
+      if (cErr || !crew) return NextResponse.json({ error: cErr?.message || 'Could not create crew' }, { status: 500 });
+      await admin.from('crew_members').insert(picks.map((uid) => ({ crew_id: crew.id, user_id: uid })));
+      await notify(picks, crew.id, `You've been matched with a ${label} accountability group! Meet your crew 🤝`, cid);
+      return NextResponse.json({ crewId: crew.id, joined: 'new', size: picks.length });
     }
 
     // Share an earned badge with followers (FIT-86). Only your own, earned badge.

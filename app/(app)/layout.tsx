@@ -49,6 +49,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     else router.push("/login");
   }, [user, loading, router, pathname]);
 
+  // New accounts (Dec 2026 signup flow) finish setup before using the app.
+  // Only accounts still on the temporary signup username are sent, so every
+  // existing user is unaffected.
+  useEffect(() => {
+    if (loading || !user?.profile) return;
+    const p: any = user.profile;
+    if (p.onboarded === true) return;
+    if (!/^user_[a-z0-9]{8}$/.test(String(p.username || ""))) return;
+    if (pathname?.startsWith("/onboarding")) return;
+    router.replace(isBusinessAccount(p) ? "/onboarding/business" : "/onboarding");
+  }, [pathname, user, loading, router]);
+
   // Redirect business users away from athlete-only pages. Runs whenever
   // the route or auth state changes. Sends them to their profile, which is
   // their business's "home base" in this app.

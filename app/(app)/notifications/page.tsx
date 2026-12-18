@@ -131,6 +131,7 @@ function notifText(n: Notif): string {
     case "mention": return "mentioned you";
     case "tag": return "tagged you in a post";
     case "buddy_matched": return "matched with you as a workout buddy";
+    case "crew_matched": return (n.body || "").includes("joined your") ? "joined your accountability group" : "is in your new accountability group";
     case "reply": return "replied to your comment";
     case "message": return "sent you a message";
     default: {
