@@ -5874,8 +5874,18 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
 
                 return (
                   <>
-                    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,marginBottom:14}}>
-                      {previewSlice.map(g => badgeFamilyTile(g))}
+                    {/* Trophy-case shelves, matching the All Badges screen */}
+                    <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",columnGap:0,rowGap:16,marginBottom:16}}>
+                      {previewSlice.map(g => (
+                        <div key={g.key} role="button" tabIndex={0} aria-label={g.label}
+                          onClick={() => setBadgeDetailKey(g.key)}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setBadgeDetailKey(g.key); } }}
+                          style={{cursor:"pointer",minWidth:0,display:"grid",justifyItems:"center",padding:"0 4px 12px",borderBottom:"6px solid #1E2A23"}}>
+                          <TrophyBadge b={g} size={isMobile ? 84 : 92} />
+                        </div>
+                      ))}
+                      {Array.from({ length: (3 - (previewSlice.length % 3)) % 3 }).map((_, i) =>
+                        <div key={`shelf-pad-${i}`} style={{borderBottom:"6px solid #1E2A23"}} />)}
                     </div>
                     {totalBadges > 6 && (
                       <button onClick={()=>setShowAllBadgesModal(true)} style={{width:"100%",padding:"10px 0",marginBottom:12,borderRadius:14,border:`1.5px dashed ${C.purpleMid}`,background:"#1B231E",color:"#4A9D6E",fontWeight:700,fontSize:13,cursor:"pointer"}}>
