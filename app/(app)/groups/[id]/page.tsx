@@ -678,6 +678,23 @@ export default function GroupPage() {
   const { id } = useShellParams<{ id:string }>();
   const router = useRouter();
 
+  // ── "Preview as" (owners / admins only) ──
+  // ?preview=member or ?preview=visitor shows the page the way a regular
+  // member or a non-member sees it. Display only: the server still checks
+  // real permissions for every action.
+  const [previewAs] = useState<null | "member" | "visitor">(() => {
+    if (typeof window === "undefined") return null;
+    const v = new URLSearchParams(window.location.search).get("preview");
+    return v === "member" || v === "visitor" ? v : null;
+  });
+  const [realStaff, setRealStaff] = useState(false);
+  const [previewMenu, setPreviewMenu] = useState(false);
+  const setPreview = (v: null | "member" | "visitor") => {
+    const u = new URL(window.location.href);
+    if (v) u.searchParams.set("preview", v); else u.searchParams.delete("preview");
+    window.location.href = u.toString();
+  };
+
   // ── DB State ──
   const [dbGroup, setDbGroup] = useState<any>(null);
   const [dbPosts, setDbPosts] = useState<any[]>([]);
@@ -992,17 +1009,24 @@ export default function GroupPage() {
         setDbChallenges(data.challenges || []);
         setDbNotes(data.notes || []);
         setDbMembers(data.members || []);
-        setIsMemberDB(data.is_member || false);
-        setJoined(data.is_member || false);
         setJoinedChallengeIdsDB(data.joined_challenge_ids || []);
-        if (data.group && user) setIsOwnerDB(data.group.created_by === user.id);
+        const realOwner = !!(data.group && user && data.group.created_by === user.id);
         // Determine if current user is a moderator. The members list returned by
         // get_group includes role for every member, so we just look ourselves up.
-        if (user && Array.isArray(data.members)) {
-          const myRow = data.members.find((m: any) => (m.user_id || m.user?.id) === user.id);
-          setIsModDB(myRow?.role === 'moderator');
-        } else {
+        const myRow = user && Array.isArray(data.members) ? data.members.find((m: any) => (m.user_id || m.user?.id) === user.id) : null;
+        const realMod = myRow?.role === 'moderator';
+        setRealStaff(realOwner || realMod);
+        if (previewAs && (realOwner || realMod)) {
+          // Preview: drop admin powers and pretend to be a member / visitor.
+          setIsOwnerDB(false);
           setIsModDB(false);
+          setIsMemberDB(previewAs === "member");
+          setJoined(previewAs === "member");
+        } else {
+          setIsMemberDB(data.is_member || false);
+          setJoined(data.is_member || false);
+          setIsOwnerDB(realOwner);
+          setIsModDB(realMod);
         }
 
         // Init challenge scores from joined challenges
@@ -1061,7 +1085,7 @@ export default function GroupPage() {
     challenges: dbChallenges,
     notes: dbNotes,
     _dbId: dbGroup.id,
-    _isOwner: currentUser && dbGroup.created_by === currentUser?.id,
+    _isOwner: !(previewAs && realStaff) && currentUser && dbGroup.created_by === currentUser?.id,
   } : mockGroup;
 
 
@@ -2367,6 +2391,29 @@ export default function GroupPage() {
           .groups-mobile-tabs-extra { display: none !important; }
         }
       `}</style>
+
+      {/* Preview as member / visitor (owners and admins) */}
+      {realStaff && (
+        <div style={{ position:"sticky", top:"var(--safe-top)", zIndex:60, display:"flex", justifyContent:"center", padding:"8px 12px", background: previewAs ? "#3A2A08" : "transparent", borderBottom: previewAs ? "1px solid #6B5A1E" : "none" }}>
+          {previewAs ? (
+            <div style={{ display:"flex", alignItems:"center", gap:12, flexWrap:"wrap", justifyContent:"center" }}>
+              <span style={{ fontSize:13, fontWeight:800, color:"#FDE68A" }}>👁 Previewing as {previewAs === "member" ? "a member" : "someone who hasn't joined"}</span>
+              <button onClick={() => setPreview(previewAs === "member" ? "visitor" : "member")} style={{ fontSize:12, fontWeight:800, padding:"7px 12px", borderRadius:10, border:"1px solid #6B5A1E", background:"transparent", color:"#FDE68A", cursor:"pointer", minHeight:36 }}>Switch to {previewAs === "member" ? "non-member" : "member"}</button>
+              <button onClick={() => setPreview(null)} style={{ fontSize:12, fontWeight:900, padding:"7px 12px", borderRadius:10, border:"none", background:"#F5A623", color:"#1A1205", cursor:"pointer", minHeight:36 }}>Exit preview</button>
+            </div>
+          ) : (
+            <div style={{ position:"relative", marginLeft:"auto" }}>
+              <button onClick={() => setPreviewMenu(o => !o)} aria-expanded={previewMenu} style={{ fontSize:12, fontWeight:800, padding:"7px 12px", borderRadius:10, border:"1px solid #2A3A2A", background:"#141B17", color:"#9DB0A6", cursor:"pointer", minHeight:36 }}>👁 Preview as ▾</button>
+              {previewMenu && (
+                <div style={{ position:"absolute", right:0, top:"110%", background:"#141B17", border:"1px solid #2A3A2A", borderRadius:12, overflow:"hidden", minWidth:200, zIndex:70 }}>
+                  <button onClick={() => setPreview("member")} style={{ display:"block", width:"100%", textAlign:"left", padding:"12px 14px", background:"transparent", border:"none", color:"#F0F0F0", fontSize:13, fontWeight:700, cursor:"pointer" }}>A member (no admin powers)</button>
+                  <button onClick={() => setPreview("visitor")} style={{ display:"block", width:"100%", textAlign:"left", padding:"12px 14px", background:"transparent", border:"none", borderTop:"1px solid #2A3A2A", color:"#F0F0F0", fontSize:13, fontWeight:700, cursor:"pointer" }}>Someone who hasn't joined</button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Old Create Event modal removed — "+ Event" button now links to /events/new?group_id=X */}
 
