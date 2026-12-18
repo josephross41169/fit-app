@@ -51,7 +51,10 @@ export async function notifHref(n: any, myId?: string | null): Promise<string | 
       case "buddy_matched":
         return "/connect";
       case "crew_matched":
-        return "/crew";
+      case "crew_recap":
+      case "crew_nudge":
+      case "crew_removed":
+        return "/rivals";
       default:
         return fromProfile;
     }

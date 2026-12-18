@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { profileHref } from "@/lib/profileLink";
 import { CREW_FOCUS, CREW_CARDIO, crewLabel, type CrewFocus } from "@/lib/crew";
+import CrewGroup, { crewApi } from "@/components/CrewGroup";
 
 // Your accountability group ("crew"). Shows the crew and its members once
 // matched, a "finding your crew" state while waiting, and — for anyone who
@@ -22,19 +21,10 @@ const C = {
   ghost: "rgba(46,125,84,0.14)",
 };
 
-async function api(action: string, payload: any = {}) {
-  const { data: { session } } = await supabase.auth.getSession();
-  const r = await fetch("/api/db", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) },
-    body: JSON.stringify({ action, payload }),
-  });
-  return r.json().catch(() => ({}));
-}
+const api = crewApi;
 
 export default function CrewPanel() {
   const { user } = useAuth();
-  const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -82,7 +72,6 @@ export default function CrewPanel() {
   );
 
   const crew = data?.crew;
-  const members: any[] = data?.members || [];
   const optedIn = !!data?.me?.crew_opt_in;
 
   return (
@@ -90,40 +79,7 @@ export default function CrewPanel() {
 
       {!data && <div style={{ color: C.sub, marginTop: 30, textAlign: "center" }}>Loading…</div>}
 
-      {data && crew && (
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1.2, color: C.soft, textTransform: "uppercase", marginTop: 8 }}>Your accountability group</div>
-          <h1 style={{ fontSize: 28, fontWeight: 900, margin: "6px 0 4px" }}>{crew.name || `${crewLabel(crew.crew_key)} Crew`}</h1>
-          <div style={{ fontSize: 14, color: C.sub }}>{members.length} {members.length === 1 ? "member" : "members"} · {crewLabel(crew.crew_key)}</div>
-
-          <div style={{ marginTop: 18, background: C.card, border: `1px solid ${C.line}`, borderRadius: 18, overflow: "hidden" }}>
-            {members.map((m, i) => {
-              const u = m.user || {};
-              const href = profileHref(u.username, m.user_id);
-              const name = u.full_name || u.username || "Member";
-              return (
-                <button key={m.user_id} onClick={() => href && router.push(href)} style={{
-                  display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: "12px 14px",
-                  background: "transparent", border: "none", borderTop: i ? `1px solid ${C.line}` : "none", color: C.text, cursor: "pointer", minHeight: 64,
-                }}>
-                  {u.avatar_url
-                    ? <img src={u.avatar_url} alt="" style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
-                    : <div style={{ width: 44, height: 44, borderRadius: "50%", background: C.green, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, flexShrink: 0 }}>{name.charAt(0).toUpperCase()}</div>}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15, fontWeight: 800 }}>{name}{m.user_id === user?.id ? <span style={{ color: C.sub, fontWeight: 600 }}> (you)</span> : null}</div>
-                    <div style={{ fontSize: 12.5, color: C.sub, marginTop: 2 }}>@{u.username || "member"}{u.city ? ` · ${u.city}` : ""}</div>
-                  </div>
-                  <span style={{ color: C.sub }}>›</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div style={{ marginTop: 16, padding: 14, borderRadius: 14, background: C.card2, border: `1px solid ${C.line}`, fontSize: 13, color: C.sub, lineHeight: 1.5 }}>
-            Group goals, check-ins and crew chat are coming next. For now, tap anyone to see their profile and follow them.
-          </div>
-        </div>
-      )}
+      {data && crew && <CrewGroup data={data} reload={load} />}
 
       {data && !crew && optedIn && (
         <div style={{ textAlign: "center", marginTop: 40 }}>
@@ -139,6 +95,7 @@ export default function CrewPanel() {
 
       {data && !crew && !optedIn && (
         <div>
+          {data.removed && <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: "rgba(245,166,35,.08)", border: "1px solid rgba(245,166,35,.3)", color: "#E7D3A8", fontSize: 13 }}>You were moved out of your last group after 2 weeks without a workout. Jump back in below whenever you&apos;re ready.</div>}
           <h1 style={{ fontSize: 28, fontWeight: 900, margin: "10px 0 6px" }}>Get an accountability group</h1>
           <p style={{ color: C.sub, fontSize: 14.5, lineHeight: 1.5 }}>We&apos;ll match you with 3–5 people chasing the same thing. Nobody sees that you signed up, and you can leave anytime.</p>
 
