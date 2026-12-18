@@ -1,4 +1,5 @@
 "use client";
+import { AiWorkoutToday, AiMealsToday } from "@/components/AiPostPanels";
 import { PlaylistField } from "@/components/WorkoutPlaylist";
 import { fmtTimedSec, splitTimedSec, joinTimedSec } from "@/lib/timedFormat";
 import { friendlyNetError } from "@/lib/fetchTimeout";
@@ -1338,12 +1339,14 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
       // value so users can edit up if they hit the higher end.
       const repsRaw: string = String(ex.reps || "10");
       const repStart = repsRaw.includes("-") ? repsRaw.split("-")[0].trim() : repsRaw;
+      // AI Coach plans include a working weight ("70 lb"); older plans don't.
+      const w = String(ex.weight || "").match(/[\d.]+/)?.[0] || "";
       return {
         name: ex.name || "",
         sets,
         reps: repStart,
-        weight: "",
-        weights: Array(setCount).fill(""),
+        weight: w,
+        weights: Array(setCount).fill(w),
         // Seed all sets with the AI's suggested rep target.
         repsArr: Array(setCount).fill(repStart),
         notes: ex.notes || "",
@@ -1357,6 +1360,27 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
     setLoadedPlanLabel(day.label || `Day ${day.dayNum}`);
     setShowPlanPicker(false);
   }, [woType]);
+
+  // AI Coach chat changed today's workout mid-session (FIT-88): keep what's
+  // already logged, add new / swapped exercises, drop skipped ones that have
+  // nothing logged yet.
+  const applyCoachExercises = useCallback((list: any[]) => {
+    const key = (n: string) => String(n || "").trim().toLowerCase();
+    setExercises(prev => {
+      const wanted = new Set(list.map(e => key(e.name)));
+      // "Has data" = the user changed a set from what the plan pre-filled.
+      const hasData = (x: any) => (Array.isArray(x.weights) && x.weights.some((v: string) => v !== x.weights[0])) || (Array.isArray(x.repsArr) && x.repsArr.some((r: string) => r !== x.reps));
+      const kept = prev.filter(x => wanted.has(key(x.name)) || hasData(x));
+      const have = new Set(kept.map(x => key(x.name)));
+      const added = list.filter(e => !have.has(key(e.name))).map((ex: any) => {
+        const setCount = parseInt(String(ex.sets)) || 3;
+        const repStart = String(ex.reps || "10").split("-")[0].trim();
+        const w = String(ex.weight || "").match(/[\d.]+/)?.[0] || "";
+        return { name: ex.name || "", sets: String(setCount), reps: repStart, weight: w, weights: Array(setCount).fill(w), repsArr: Array(setCount).fill(repStart), notes: ex.notes || "" } as Exercise;
+      });
+      return [...kept, ...added];
+    });
+  }, []);
 
   // -- Fetch templates on first open ----------------------------------------
   const fetchTemplates = useCallback(async () => {
@@ -3717,6 +3741,9 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
                     ✏️ Adding to {resumedLabel || "today's"} workout — saving updates that workout.
                   </div>
                 )}
+                {!todayLogId && lift.length === 0 && (
+                  <AiWorkoutToday onStart={(d) => { importPlanDay(d); openWoSection("lifting"); }} />
+                )}
                 <div className="funnel-grid">
                   {box("lifting", "🏋️", "Weight lifting", named(lift.length, "exercise"), lift.length > 0)}
                   {box("cardio", "🏃", "Cardio", otherCat ? `${otherCat.emoji} ${otherCat.label}` : cardioDone.length ? `${cardioDone.length} logged${cardioMin ? ` · ${cardioMin} min` : ""}` : "Tap to log", cardioDone.length > 0 || !!otherCat)}
@@ -3766,6 +3793,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
             })() : (<>
 
               {woSection === "lifting" && openEx === null && (<>
+              {loadedPlanLabel && <AiWorkoutToday during onStart={() => {}} onApply={applyCoachExercises} />}
               {loadedPlanLabel && (
                 <div style={{
                   background: "linear-gradient(135deg, rgba(46,125,84,0.18), rgba(74,222,128,0.10))",
@@ -4380,6 +4408,15 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
             return (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
 
+              {/* Today's meals from the AI Coach plan (FIT-88) */}
+              {nutSection === null && user && (
+                <AiMealsToday userId={user.id} onSnap={() => {
+                  const h = new Date().getHours();
+                  setNutSection("meals");
+                  openMeal(h < 11 ? "Breakfast" : h < 15 ? "Lunch" : h < 21 ? "Dinner" : "Snack");
+                  setShowAIScanner(true);
+                }} />
+              )}
               {/* Meals / Supplements boxes */}
               {nutSection === null && (
                 <div className="funnel-grid">

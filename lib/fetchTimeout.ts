@@ -9,7 +9,7 @@
 
 export const NET_TIMEOUT_MS = 15_000;
 // Uploads, AI scans and image generation legitimately take longer.
-export const NET_SLOW_TIMEOUT_MS = 45_000;
+export const NET_SLOW_TIMEOUT_MS = 90_000;
 export const NET_TIMEOUT_MSG = "Couldn't reach the server. Check your connection and try again.";
 export const NET_TIMEOUT_EVENT = "livelee:net-timeout";
 

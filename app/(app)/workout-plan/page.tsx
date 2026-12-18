@@ -1,889 +1,480 @@
 "use client";
-import { useState, useCallback, useEffect, CSSProperties } from "react";
-import { generatePlan, swapExercise, levelForExperience, Goal, Level, Sex, Injury, Experience, TrainingFor, PlanConfig, WeeklyPlan, PlannedExercise, TrainingDay, ExtraSession } from "@/lib/workoutPlanner";
-import { Equipment, EQUIPMENT_TYPES } from "@/lib/exercises";
-import { getExerciseImage } from "@/lib/exerciseImages";
-import Link from "next/link";
+// AI Coach (FIT-88). Three steps:
+//   1. Intake — goals, body, schedule, access, injuries, foods they like,
+//      how they eat, nutrient focus, plus free text and photos.
+//   2. Confirm — the AI's summary of how it will coach them (no specific
+//      workouts or meals yet): approach, what it won't program, foods,
+//      daily macro + micro targets.
+//   3. Plan — the week it built: each day's workout (sets, reps, weights)
+//      and meals with recipes, plus a grocery list. Today's workout and
+//      meals also show up on the Post page, ready to log.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
+import { uploadPhoto } from "@/lib/uploadPhoto";
+import { compressImage } from "@/lib/compressImage";
+import { coachApi, MealCard } from "@/components/AiCoachShared";
+import {
+  GOALS, TRAINING_FOR, EXPERIENCE, ACCESS, INJURIES, CUISINES, PROTEINS, CARBS, DIETS, FOCUS_NUTRIENTS, COOKING, BUDGET, EATING_OUT,
+  DOW, localDate, addDays, dowOf, groceryList,
+  type CoachIntake, type CoachSummary, type PlanDay,
+} from "@/lib/aiCoach";
 
-// ── Design tokens ──────────────────────────────────────────────────────────────
 const C = {
-  purple:     "#1F5F3F",
-  purpleDark: "#3E9E74",
-  purpleBg:   "rgba(46,125,84,0.14)",
-  purpleMid:  "#1E3D34",
-  gold:       "#F5A623",
-  green:      "#10B981",
-  red:        "#EF4444",
-  bg:         "#0E1311",
-  card:       "#111111",
-  border:     "#161D19",
-  text:       "#F0F0F0",
-  sub:        "#9CA3AF",
+  bg: "#0E1311", card: "#141B17", card2: "#18211C", line: "#243329", line2: "#2E3D33",
+  text: "#EEF3F0", sub: "#9DB0A6", faint: "#6C7F72", mint: "#4A9D6E", soft: "#7FBF98", green: "#1F5F3F",
+  ghost: "rgba(74,157,110,0.16)", red: "#F3C2C2", redLine: "#7A3E3E", gold: "#F5A623",
 };
 
-// ── Goal metadata ──────────────────────────────────────────────────────────────
-const GOALS: { value: Goal; label: string; desc: string; emoji: string }[] = [
-  { value: "strength",    label: "Strength",    desc: "Lift heavier, build raw power",       emoji: "🏋️" },
-  { value: "hypertrophy", label: "Build Muscle", desc: "Maximize size and definition",        emoji: "💪" },
-  { value: "fat_loss",    label: "Fat Loss",    desc: "Burn fat, preserve muscle",            emoji: "🔥" },
-  { value: "endurance",   label: "Endurance",   desc: "Go longer, move better",               emoji: "⚡" },
-  { value: "athletic",    label: "Athletic",    desc: "Power, speed, and functional strength", emoji: "🎯" },
-];
-
-const EXPERIENCES: { value: Experience; label: string; desc: string }[] = [
-  { value: "new",          label: "New",          desc: "Never lifted or under 6 months" },
-  { value: "novice",       label: "Novice",       desc: "6-12 months, still learning form" },
-  { value: "intermediate", label: "Intermediate", desc: "1-3 years, train consistently" },
-  { value: "advanced",     label: "Advanced",     desc: "3-5 years, follow programs" },
-  { value: "elite",        label: "Elite",        desc: "5+ years or compete" },
-];
-
-const TRAINING_FOR: { value: TrainingFor; label: string; emoji: string }[] = [
-  { value: "none",         label: "Just getting fit", emoji: "✨" },
-  { value: "5k_10k",       label: "5K / 10K",         emoji: "🏃" },
-  { value: "marathon",     label: "Half / Marathon",  emoji: "🛣️" },
-  { value: "powerlifting", label: "Powerlifting meet", emoji: "🏋️" },
-  { value: "bodybuilding", label: "Bodybuilding show", emoji: "🪞" },
-  { value: "hyrox",        label: "Hyrox / CrossFit", emoji: "🔥" },
-  { value: "team_sport",   label: "Team sport season", emoji: "🏈" },
-  { value: "hiking",       label: "Hiking trip",      emoji: "🥾" },
-  { value: "event",        label: "Wedding / event",  emoji: "🎉" },
-];
-
-const WEEKS_OUT: { value: number | null; label: string }[] = [
-  { value: 4,    label: "≤ 4 weeks" },
-  { value: 8,    label: "~8 weeks" },
-  { value: 12,   label: "~12 weeks" },
-  { value: 16,   label: "16+ weeks" },
-  { value: null, label: "No date" },
-];
-
-const DAYS_OPTIONS: { value: 3 | 4 | 5 | 6; label: string }[] = [
-  { value: 3, label: "3 days" },
-  { value: 4, label: "4 days" },
-  { value: 5, label: "5 days" },
-  { value: 6, label: "6 days" },
-];
-
-const SEX_OPTIONS: { value: Sex; label: string }[] = [
-  { value: "male",   label: "Male" },
-  { value: "female", label: "Female" },
-  { value: "other",  label: "Prefer not to say" },
-];
-
-const MINUTES_OPTIONS: { value: number; label: string }[] = [
-  { value: 30, label: "30 min" },
-  { value: 45, label: "45 min" },
-  { value: 60, label: "60 min" },
-  { value: 75, label: "75 min" },
-  { value: 90, label: "90 min" },
-];
-
-const INJURY_OPTIONS: { value: Injury; label: string }[] = [
-  { value: "knee",       label: "Knee" },
-  { value: "shoulder",   label: "Shoulder" },
-  { value: "lower_back", label: "Lower back" },
-  { value: "elbow",      label: "Elbow" },
-  { value: "wrist",      label: "Wrist" },
-  { value: "neck",       label: "Neck" },
-  { value: "hip",        label: "Hip" },
-  { value: "ankle",      label: "Ankle" },
-];
-
-// Equipment groups for UI
-const EQUIPMENT_GROUPS = [
-  { label: "🏋️ Full Gym",    items: ["Barbell", "Dumbbell", "Cable", "Machine", "Smith Machine", "EZ Bar", "Trap Bar"] as Equipment[] },
-  { label: "🏠 Home Gym",    items: ["Barbell", "Dumbbell", "Kettlebell", "Resistance Band", "Pull-up Bar"] as Equipment[] },
-  { label: "🤸 Bodyweight",  items: ["Bodyweight", "Pull-up Bar"] as Equipment[] },
-  { label: "🎽 Dumbbells Only", items: ["Dumbbell", "Bodyweight"] as Equipment[] },
-];
-
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const CATEGORY_COLORS: Record<string, string> = {
-  Chest: "#EC4899", Back: "#3B82F6", Shoulders: "#1F5F3F",
-  Biceps: "#F59E0B", Triceps: "#EF4444", Legs: "#10B981",
-  Glutes: "#F97316", Core: "#6366F1", "Full Body": "#1F5F3F",
-  Olympic: "#A7DCC4", Cardio: "#34D399", Forearms: "#D97706",
+const DEFAULT_INTAKE: CoachIntake = {
+  goal: "", trainingFor: null, eventDate: null, heightIn: null, weightLb: null, age: null, sex: "unspecified",
+  experience: "intermediate", days: 4, minutes: 60, access: [], injuries: [], injuryNotes: "",
+  cuisines: [], proteins: [], carbs: [], diet: "No restrictions", allergies: "", dislikes: "",
+  mealsPerDay: 3, snacks: 1, cooking: "quick", budget: "mid", eatingOut: "sometimes", supplements: "",
+  focusNutrients: [], notes: "", photos: [],
 };
+const PHOTO_KINDS = ["Physique goal", "My progress", "Food I love", "Want to make"];
 
-// ── Sub-components ─────────────────────────────────────────────────────────────
-
-function CategoryBadge({ cat }: { cat: string }) {
+// ── small UI pieces ──────────────────────────────────────────────────────────
+function Sec({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <span style={{
-      fontSize: 10, fontWeight: 700, padding: "2px 7px",
-      borderRadius: 999, background: `${CATEGORY_COLORS[cat] ?? C.purple}22`,
-      color: CATEGORY_COLORS[cat] ?? "#4A9D6E", letterSpacing: "0.03em",
-    }}>{cat}</span>
+    <div style={{ marginTop: 26 }}>
+      <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: 1, textTransform: "uppercase", color: C.soft }}>{title}</div>
+      {hint && <div style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>{hint}</div>}
+      <div style={{ marginTop: 10 }}>{children}</div>
+    </div>
   );
 }
+function Chip({ on, children, onClick, tone }: { on: boolean; children: React.ReactNode; onClick: () => void; tone?: "no" }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} style={{
+      padding: "8px 13px", borderRadius: 99, cursor: "pointer", fontSize: 13.5, fontWeight: 700, fontFamily: "inherit",
+      border: `1.5px solid ${on ? (tone === "no" ? C.redLine : C.mint) : C.line2}`,
+      background: on ? (tone === "no" ? "rgba(220,80,80,.10)" : C.ghost) : C.card, color: on ? C.text : C.sub,
+    }}>{children}</button>
+  );
+}
+const chips: React.CSSProperties = { display: "flex", flexWrap: "wrap", gap: 7 };
+const field: React.CSSProperties = { width: "100%", boxSizing: "border-box", background: C.card, border: `1.5px solid ${C.line2}`, borderRadius: 12, padding: "11px 12px", color: C.text, fontSize: 16, outline: "none", fontFamily: "inherit" };
+const lbl: React.CSSProperties = { fontSize: 12, color: C.sub, fontWeight: 700, marginBottom: 5, display: "block" };
+const btn = (primary = true): React.CSSProperties => ({
+  width: "100%", padding: "15px 0", borderRadius: 14, border: primary ? "none" : `1.5px solid ${C.line2}`, cursor: "pointer",
+  background: primary ? C.mint : "transparent", color: primary ? "#0E1A13" : C.text, fontWeight: 900, fontSize: 15, fontFamily: "inherit",
+});
+const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
-function ExerciseRow({ ex, idx, onRecycle }: { ex: PlannedExercise; idx: number; onRecycle?: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [imgUrl, setImgUrl] = useState<string | null>(null);
-  const [imgState, setImgState] = useState<"idle" | "loading" | "loaded" | "missing">("idle");
-  const [recycling, setRecycling] = useState(false);
+// ── Step 1: intake ───────────────────────────────────────────────────────────
+function Intake({ value, onChange, onSubmit, busy, err }: { value: CoachIntake; onChange: (v: CoachIntake) => void; onSubmit: () => void; busy: boolean; err: string }) {
+  const { user } = useAuth();
+  const v = value;
+  const set = (patch: Partial<CoachIntake>) => onChange({ ...v, ...patch });
+  const [ft, setFt] = useState(v.heightIn ? String(Math.floor(v.heightIn / 12)) : "");
+  const [inch, setInch] = useState(v.heightIn ? String(Math.round(v.heightIn % 12)) : "");
+  const [uploading, setUploading] = useState(false);
+  const [kind, setKind] = useState(PHOTO_KINDS[0]);
+  useEffect(() => { const h = (parseInt(ft) || 0) * 12 + (parseInt(inch) || 0); set({ heightIn: h > 0 ? h : null }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [ft, inch]);
 
-  // Lazy-fetch the image only the first time the row is opened.
-  // Image is keyed on ex.name so re-fetches when the exercise gets swapped.
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    // Reset state when name changes (recycle event) so the new exercise
-    // gets its own image fetch
-    setImgState("loading");
-    setImgUrl(null);
-    getExerciseImage(ex.name)
-      .then(url => {
-        if (cancelled) return;
-        if (url) {
-          setImgUrl(url);
-          setImgState("loaded");
-        } else {
-          setImgState("missing");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setImgState("missing");
-      });
-    return () => { cancelled = true; };
-  }, [open, ex.name]);
-
-  function handleRecycle(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (!onRecycle || recycling) return;
-    setRecycling(true);
-    onRecycle();
-    // Brief flash so the user sees the change took effect
-    setTimeout(() => setRecycling(false), 400);
-  }
+  const addPhotos = async (files: FileList | null) => {
+    if (!files || !user) return;
+    setUploading(true);
+    const added: { url: string; kind: string }[] = [];
+    for (const f of Array.from(files).slice(0, 6)) {
+      try {
+        const small = await compressImage(f, 1200, 0.8);
+        const url = await uploadPhoto(small, "activity", `${user.id}/coach-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`);
+        if (url) added.push({ url, kind });
+      } catch {}
+    }
+    set({ photos: [...(v.photos || []), ...added].slice(0, 6) });
+    setUploading(false);
+  };
 
   return (
-    <div style={{ borderRadius: 10, background: "#161616", marginBottom: 6, overflow: "hidden", transition: "opacity 0.2s", opacity: recycling ? 0.5 : 1 }}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        style={{
-          width: "100%", display: "grid",
-          gridTemplateColumns: onRecycle ? "28px 1fr auto auto auto auto" : "28px 1fr auto auto auto",
-          gap: 8, alignItems: "center",
-          padding: "10px 12px", background: "none", border: "none",
-          cursor: "pointer", textAlign: "left",
-        }}
-      >
-        <span style={{ color: C.sub, fontSize: 12, fontWeight: 700 }}>{idx + 1}</span>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ color: C.text, fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ex.name}</div>
-          <CategoryBadge cat={ex.category} />
-        </div>
-        <span style={{ color: C.gold, fontSize: 13, fontWeight: 700, whiteSpace: "nowrap" }}>{ex.sets}×{ex.reps}</span>
-        <span style={{ color: C.sub, fontSize: 11, whiteSpace: "nowrap" }}>{ex.rest}</span>
-        {/* Recycle / swap button — picks a different exercise from the same
-            muscle group. Stops propagation so the row doesn't expand on tap. */}
-        {onRecycle && (
-          <span
-            onClick={handleRecycle}
-            title="Swap for a different exercise"
-            style={{
-              display: "inline-flex", alignItems: "center", justifyContent: "center",
-              width: 28, height: 28, borderRadius: 8,
-              background: "rgba(46,125,84,0.15)",
-              border: "1px solid rgba(46,125,84,0.35)",
-              fontSize: 13, cursor: "pointer",
-            }}>
-            🔄
-          </span>
+    <div>
+      <Sec title="Main goal">
+        <div style={chips}>{GOALS.map((g) => <Chip key={g.id} on={v.goal === g.id} onClick={() => set({ goal: g.id })}>{g.icon} {g.label}</Chip>)}</div>
+      </Sec>
+      <Sec title="Training for" hint="Optional. Adds event-specific work and a finish date.">
+        <div style={chips}>{TRAINING_FOR.map((t) => <Chip key={t} on={v.trainingFor === t} onClick={() => set({ trainingFor: v.trainingFor === t ? null : t })}>{t}</Chip>)}</div>
+        {v.trainingFor && v.trainingFor !== "Just getting fit" && (
+          <div style={{ marginTop: 10, maxWidth: 240 }}>
+            <label style={lbl}>Event date</label>
+            <input type="date" value={v.eventDate || ""} onChange={(e) => set({ eventDate: e.target.value || null })} style={field} />
+          </div>
         )}
-        <span style={{ color: C.sub, fontSize: 11 }}>{open ? "▲" : "▼"}</span>
-      </button>
-      {open && (
-        <div style={{ padding: "0 12px 12px", borderTop: `1px solid ${C.border}` }}>
-          {/* Exercise image — only renders if wger had a match for this exercise */}
-          {imgState === "loading" && (
-            <div style={{
-              marginTop: 10, height: 140, borderRadius: 8,
-              background: "linear-gradient(90deg, #161D19 0%, #222 50%, #161D19 100%)",
-              backgroundSize: "200% 100%",
-              animation: "shimmer 1.4s ease-in-out infinite",
-            }} />
-          )}
-          {imgState === "loaded" && imgUrl && (
-            <div style={{
-              marginTop: 10, borderRadius: 8, overflow: "hidden",
-              background: "#fff", border: `1px solid ${C.border}`,
-              display: "flex", justifyContent: "center", alignItems: "center",
-              maxHeight: 200,
-            }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={imgUrl}
-                alt={ex.name}
-                loading="lazy"
-                style={{ maxWidth: "100%", maxHeight: 200, objectFit: "contain", display: "block" }}
-              />
-            </div>
-          )}
-          {/* If image is missing we show nothing — keeps the UI clean */}
+      </Sec>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
-            {ex.muscles.map(m => (
-              <span key={m} style={{ fontSize: 10, color: C.sub, background: "#222", borderRadius: 4, padding: "2px 6px" }}>{m}</span>
-            ))}
-          </div>
-          <div style={{ marginTop: 6, fontSize: 11, color: C.sub }}>
-            Equipment: <span style={{ color: C.text }}>{ex.equipment}</span>
-          </div>
-          {ex.notes && <div style={{ marginTop: 4, fontSize: 11, color: C.sub }}>{ex.notes}</div>}
+      <Sec title="About you">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: 10 }}>
+          <div><label style={lbl}>Height</label><div style={{ display: "flex", gap: 6 }}>
+            <input inputMode="numeric" value={ft} onChange={(e) => setFt(e.target.value.replace(/\D/g, "").slice(0, 1))} placeholder="ft" style={field} />
+            <input inputMode="numeric" value={inch} onChange={(e) => setInch(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="in" style={field} />
+          </div></div>
+          <div><label style={lbl}>Weight (lb)</label><input inputMode="numeric" value={v.weightLb ?? ""} onChange={(e) => set({ weightLb: parseInt(e.target.value) || null })} placeholder="—" style={field} /></div>
+          <div><label style={lbl}>Age</label><input inputMode="numeric" value={v.age ?? ""} onChange={(e) => set({ age: parseInt(e.target.value) || null })} placeholder="—" style={field} /></div>
         </div>
-      )}
+        <div style={{ ...chips, marginTop: 10 }}>
+          {([["male", "Male"], ["female", "Female"], ["unspecified", "Prefer not to say"]] as const).map(([id, l]) => <Chip key={id} on={v.sex === id} onClick={() => set({ sex: id })}>{l}</Chip>)}
+        </div>
+        <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Experience</div>
+        <div style={chips}>{EXPERIENCE.map((x) => <Chip key={x.id} on={v.experience === x.id} onClick={() => set({ experience: x.id })}>{x.label} · <span style={{ fontWeight: 500 }}>{x.sub}</span></Chip>)}</div>
+      </Sec>
+
+      <Sec title="Schedule">
+        <div style={chips}>{[2, 3, 4, 5, 6].map((n) => <Chip key={n} on={v.days === n} onClick={() => set({ days: n })}>{n} days / week</Chip>)}</div>
+        <div style={{ ...chips, marginTop: 8 }}>{[30, 45, 60, 75, 90].map((n) => <Chip key={n} on={v.minutes === n} onClick={() => set({ minutes: n })}>{n} min</Chip>)}</div>
+      </Sec>
+
+      <Sec title="What you have access to">
+        <div style={chips}>{ACCESS.map((a) => <Chip key={a} on={v.access.includes(a)} onClick={() => set({ access: toggle(v.access, a) })}>{a}</Chip>)}</div>
+      </Sec>
+
+      <Sec title="Injuries and limitations" hint="Past or current. The coach will work around them.">
+        <div style={chips}>{INJURIES.map((a) => <Chip key={a} on={v.injuries.includes(a)} onClick={() => set({ injuries: a === "None" ? (v.injuries.includes("None") ? [] : ["None"]) : toggle(v.injuries.filter((x) => x !== "None"), a) })}>{a}</Chip>)}</div>
+        <textarea value={v.injuryNotes || ""} onChange={(e) => set({ injuryNotes: e.target.value.slice(0, 600) })} rows={2}
+          placeholder="Details: what happened, what movements bother it, anything a doctor told you to avoid" style={{ ...field, marginTop: 10, resize: "vertical", fontSize: 15 }} />
+      </Sec>
+
+      <Sec title="Foods you like and want to eat">
+        <div style={{ fontSize: 12.5, color: C.sub, marginBottom: 8 }}>Cuisines</div>
+        <div style={chips}>{CUISINES.map((a) => <Chip key={a} on={v.cuisines.includes(a)} onClick={() => set({ cuisines: toggle(v.cuisines, a) })}>{a}</Chip>)}</div>
+        <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Proteins</div>
+        <div style={chips}>{PROTEINS.map((a) => <Chip key={a} on={v.proteins.includes(a)} onClick={() => set({ proteins: toggle(v.proteins, a) })}>{a}</Chip>)}</div>
+        <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Carbs and extras</div>
+        <div style={chips}>{CARBS.map((a) => <Chip key={a} on={v.carbs.includes(a)} onClick={() => set({ carbs: toggle(v.carbs, a) })}>{a}</Chip>)}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10, marginTop: 14 }}>
+          <div><label style={lbl}>Allergies</label><input value={v.allergies || ""} onChange={(e) => set({ allergies: e.target.value.slice(0, 200) })} placeholder="Peanuts, shellfish…" style={field} /></div>
+          <div><label style={lbl}>Foods you won&apos;t eat</label><input value={v.dislikes || ""} onChange={(e) => set({ dislikes: e.target.value.slice(0, 200) })} placeholder="Mushrooms, olives…" style={field} /></div>
+        </div>
+      </Sec>
+
+      <Sec title="How you eat">
+        <div style={{ fontSize: 12.5, color: C.sub, marginBottom: 8 }}>Diet style</div>
+        <div style={chips}>{DIETS.map((d) => <Chip key={d} on={v.diet === d} onClick={() => set({ diet: d })}>{d}</Chip>)}</div>
+        <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Meals and snacks a day</div>
+        <div style={chips}>
+          {[2, 3, 4, 5].map((n) => <Chip key={n} on={v.mealsPerDay === n} onClick={() => set({ mealsPerDay: n })}>{n} meals</Chip>)}
+          {[0, 1, 2].map((n) => <Chip key={"s" + n} on={v.snacks === n} onClick={() => set({ snacks: n })}>{n} snack{n === 1 ? "" : "s"}</Chip>)}
+        </div>
+        <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Cooking</div>
+        <div style={chips}>{COOKING.map((x) => <Chip key={x.id} on={v.cooking === x.id} onClick={() => set({ cooking: x.id })}>{x.label}</Chip>)}</div>
+        <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Grocery budget</div>
+        <div style={chips}>{BUDGET.map((x) => <Chip key={x.id} on={v.budget === x.id} onClick={() => set({ budget: x.id })}>{x.label}</Chip>)}</div>
+        <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Eating out</div>
+        <div style={chips}>{EATING_OUT.map((x) => <Chip key={x.id} on={v.eatingOut === x.id} onClick={() => set({ eatingOut: x.id })}>{x.label}</Chip>)}</div>
+        <div style={{ marginTop: 14, maxWidth: 420 }}><label style={lbl}>Supplements you take</label><input value={v.supplements || ""} onChange={(e) => set({ supplements: e.target.value.slice(0, 200) })} placeholder="Whey, creatine, multivitamin…" style={field} /></div>
+        <div style={{ fontSize: 12.5, color: C.sub, margin: "14px 0 8px" }}>Anything to focus on? (optional)</div>
+        <div style={chips}>{FOCUS_NUTRIENTS.map((a) => <Chip key={a} on={v.focusNutrients.includes(a)} onClick={() => set({ focusNutrients: toggle(v.focusNutrients, a) })}>{a}</Chip>)}</div>
+      </Sec>
+
+      <Sec title="Tell your coach more" hint="The more you share, the better the plan. Goal physiques, how you want to look and feel, meals you love or want to learn to make.">
+        <div style={{ background: C.card, border: `1.5px solid ${C.mint}`, borderRadius: 16, padding: 12 }}>
+          <textarea value={v.notes || ""} onChange={(e) => set({ notes: e.target.value.slice(0, 2000) })} rows={5}
+            placeholder="e.g. Wedding in June. I want to look leaner and wider, bigger shoulders and arms. I love tacos and burrito bowls and want high-protein versions. I can't cook on weekdays."
+            style={{ ...field, border: "none", background: "transparent", padding: 2, resize: "vertical", fontSize: 15 }} />
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+            {(v.photos || []).map((p, i) => (
+              <div key={p.url} style={{ width: 84 }}>
+                <div style={{ position: "relative", width: 84, height: 84 }}>
+                  <img src={p.url} alt="" style={{ width: 84, height: 84, objectFit: "cover", borderRadius: 10 }} />
+                  <button type="button" aria-label="Remove photo" onClick={() => set({ photos: (v.photos || []).filter((_, j) => j !== i) })}
+                    style={{ position: "absolute", top: 3, right: 3, width: 22, height: 22, borderRadius: "50%", border: "none", background: "rgba(0,0,0,.7)", color: "#fff", cursor: "pointer", fontSize: 13 }}>×</button>
+                </div>
+                <div style={{ fontSize: 10.5, color: C.sub, marginTop: 3 }}>{p.kind}</div>
+              </div>
+            ))}
+            {(v.photos || []).length < 6 && (
+              <label style={{ width: 84, height: 84, borderRadius: 10, border: `1.5px dashed ${C.line2}`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: C.soft, fontSize: 11, fontWeight: 700, cursor: "pointer", gap: 3 }}>
+                <span style={{ fontSize: 22 }}>{uploading ? "…" : "📷"}</span>{uploading ? "Uploading" : "Add photo"}
+                <input type="file" accept="image/*" multiple style={{ display: "none" }} onChange={(e) => { addPhotos(e.target.files); e.target.value = ""; }} />
+              </label>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
+            <span style={{ fontSize: 12, color: C.sub }}>Next photo is a:</span>
+            {PHOTO_KINDS.map((k) => <button key={k} type="button" onClick={() => setKind(k)} style={{ fontSize: 11.5, padding: "4px 10px", borderRadius: 99, cursor: "pointer", border: `1px solid ${kind === k ? C.mint : C.line2}`, background: kind === k ? C.ghost : "transparent", color: kind === k ? C.text : C.sub }}>{k}</button>)}
+          </div>
+          <div style={{ fontSize: 11.5, color: C.faint, marginTop: 8 }}>Photos are only used to build your plan. They&apos;re never shown on your profile.</div>
+        </div>
+      </Sec>
+
+      {err && <div role="alert" style={{ color: "#FCA5A5", fontSize: 13.5, marginTop: 16 }}>{err}</div>}
+      <button type="button" onClick={onSubmit} disabled={busy} style={{ ...btn(), marginTop: 22, opacity: busy ? 0.7 : 1 }}>
+        {busy ? "Your coach is reading everything…" : "Review my plan"}
+      </button>
+      {busy && <div style={{ fontSize: 12.5, color: C.sub, textAlign: "center", marginTop: 8 }}>This takes about 20 seconds.</div>}
     </div>
   );
 }
 
-function DayCard({ day, isRest, extra, onRecycleExercise }: { day?: TrainingDay; isRest: boolean; dayNum: number; extra?: ExtraSession; onRecycleExercise?: (exIdx: number) => void }) {
-  const [expanded, setExpanded] = useState(false);
+// ── Step 2: confirm ──────────────────────────────────────────────────────────
+function Confirm({ s, onEdit, onConfirm, busy }: { s: CoachSummary; onEdit: () => void; onConfirm: () => void; busy: boolean }) {
+  const li = (icon: string, text: string, i: number) => (
+    <div key={i} style={{ display: "flex", gap: 10, fontSize: 14.5, lineHeight: 1.5, padding: "4px 0" }}><span aria-hidden>{icon}</span><span>{text}</span></div>
+  );
+  const box: React.CSSProperties = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 14 };
+  return (
+    <div>
+      <div style={{ fontSize: 12.5, color: C.sub }}>Step 2 of 2 · nothing is scheduled until you confirm</div>
+      <h2 style={{ fontSize: 24, fontWeight: 900, margin: "4px 0 6px" }}>Here&apos;s how your coach will build it</h2>
+      <div style={{ fontSize: 15, color: C.soft, fontWeight: 700 }}>{s.headline}</div>
+      {s.photoNotes && <div style={{ ...box, marginTop: 12, fontSize: 13.5, color: "#C9D3CD", lineHeight: 1.5, borderColor: "#2E4A3A" }}>💬 {s.photoNotes}</div>}
+
+      <Sec title="Training"><div style={box}>{s.training.map((t, i) => li("✓", t, i))}</div></Sec>
+
+      {s.avoid?.length > 0 && (
+        <Sec title="Won't recommend">
+          <div style={chips}>{s.avoid.map((a, i) => <span key={i} title={a.why} style={{ padding: "8px 13px", borderRadius: 99, border: `1.5px solid ${C.redLine}`, background: "rgba(220,80,80,.10)", color: C.red, fontSize: 13.5, fontWeight: 700 }}>{a.name}</span>)}</div>
+          <div style={{ fontSize: 13, color: C.sub, marginTop: 8, lineHeight: 1.5 }}>{s.avoid.map((a) => `${a.name}: ${a.why}`).join(" · ")}{s.avoidNote ? ` ${s.avoidNote}` : ""}</div>
+        </Sec>
+      )}
+
+      <Sec title="Foods it will recommend">
+        <div style={box}>
+          {s.foods.map((t, i) => li("✓", t, i))}
+          {s.never?.length > 0 && li("✕", `Never: ${s.never.join(", ")}`, 99)}
+          {li("📖", "Every meal comes with a recipe, and you get a grocery list for the week", 100)}
+        </div>
+      </Sec>
+
+      <Sec title="Daily targets">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 8 }}>
+          {([["Calories", `${s.targets.calories.toLocaleString()}`], ["Protein", `${s.targets.protein} g`], ["Carbs", `${s.targets.carbs} g`], ["Fat", `${s.targets.fat} g`]] as const).map(([l, val]) => (
+            <div key={l} style={{ ...box, padding: "10px 12px" }}><div style={{ fontSize: 11.5, color: C.sub }}>{l}</div><div style={{ fontSize: 20, fontWeight: 900, marginTop: 2 }}>{val}</div></div>
+          ))}
+        </div>
+        {s.micros?.length > 0 && (
+          <div style={{ ...box, marginTop: 8 }}>
+            <div style={{ fontSize: 12, color: C.sub, marginBottom: 4 }}>Micronutrients it will push</div>
+            {s.micros.map((m, i) => (
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 14, padding: "7px 0", borderTop: i ? `1px solid #1C2621` : "none" }}>
+                <span>{m.name}</span><span style={{ color: C.sub, textAlign: "right" }}>{m.target}{m.why ? ` · ${m.why}` : ""}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Sec>
+
+      <div style={{ fontSize: 12, color: C.faint, marginTop: 14 }}>General fitness and nutrition guidance, not medical advice.</div>
+      <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+        <button type="button" onClick={onEdit} disabled={busy} style={{ ...btn(false), flex: 1 }}>Edit answers</button>
+        <button type="button" onClick={onConfirm} disabled={busy} style={{ ...btn(), flex: 2 }}>Confirm and build my plan</button>
+      </div>
+    </div>
+  );
+}
+
+// ── Step 3: the plan ─────────────────────────────────────────────────────────
+function PlanView({ plan, onRebuild, onNextWeek }: { plan: any; onRebuild: () => void; onNextWeek: () => void }) {
   const router = useRouter();
-  // FIT-83: confirm this day → open Post Workout with exactly these exercises,
-  // ready to edit (add/remove exercises, change sets, reps and weights).
-  const logThisDay = () => {
-    if (!day) return;
-    try { sessionStorage.setItem("__ai_plan_day", JSON.stringify(day)); } catch {}
+  const days: PlanDay[] = plan.days || [];
+  const s: CoachSummary | null = plan.summary || null;
+  const today = localDate();
+  const todayIdx = Math.max(0, days.findIndex((d) => d.date === today));
+  const [sel, setSel] = useState(todayIdx);
+  const [showGroceries, setShowGroceries] = useState(false);
+  const ended = today > (days[6]?.date || today);
+  const d = days[sel];
+  const totals = (d?.meals || []).reduce((a, m) => ({ k: a.k + m.kcal, p: a.p + m.protein }), { k: 0, p: 0 });
+  const groceries = useMemo(() => groceryList(days), [days]);
+
+  const logIt = () => {
+    if (!d) return;
+    try { sessionStorage.setItem("__ai_plan_day", JSON.stringify({ label: d.title, focus: d.focus, exercises: d.exercises })); } catch {}
     router.push("/post?fromPlan=1");
   };
-  if ((isRest || !day) && extra) {
-    return (
-      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: "14px 16px", display: "flex", gap: 12, alignItems: "center" }}>
-        <div style={{ width: 42, height: 42, borderRadius: 12, flexShrink: 0, background: "rgba(245,166,35,0.10)", border: "1.5px solid rgba(245,166,35,0.45)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>{extra.emoji}</div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ color: C.text, fontSize: 15, fontWeight: 700 }}>{extra.title}</div>
-          <div style={{ color: C.sub, fontSize: 12, marginTop: 2, lineHeight: 1.4 }}>{extra.detail}</div>
-        </div>
-        <div style={{ fontSize: 10, fontWeight: 800, color: C.gold, textTransform: "uppercase", flexShrink: 0 }}>No lifting</div>
-      </div>
-    );
-  }
-  if (isRest || !day) {
-    return (
-      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: "16px", opacity: 0.5 }}>
-        <div style={{ color: C.sub, fontSize: 12, fontWeight: 700, textTransform: "uppercase" }}>Rest Day</div>
-        <div style={{ color: C.sub, fontSize: 11, marginTop: 4 }}>Recovery is training too</div>
-      </div>
-    );
-  }
+
   return (
-    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, overflow: "hidden" }}>
-      <button
-        onClick={() => setExpanded(o => !o)}
-        style={{
-          width: "100%", display: "flex", alignItems: "center", gap: 12,
-          padding: "16px", background: "none", border: "none", cursor: "pointer", textAlign: "left",
-        }}
-      >
-        <div style={{
-          width: 42, height: 42, borderRadius: 12, flexShrink: 0,
-          background: C.purpleBg, border: `1.5px solid ${C.purple}`,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          fontSize: 18,
-        }}>
-          {day.label.includes("Push") ? "🔺" : day.label.includes("Pull") ? "🔻" : day.label.includes("Leg") ? "🦵" : day.label.includes("Upper") ? "💪" : day.label.includes("Full") ? "⚡" : "🏋️"}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ color: C.text, fontSize: 15, fontWeight: 700 }}>{day.label}</div>
-          <div style={{ color: C.sub, fontSize: 11, marginTop: 2 }}>{day.focus}</div>
-        </div>
-        <div style={{ textAlign: "right", flexShrink: 0 }}>
-          <div style={{ color: "#4A9D6E", fontSize: 12, fontWeight: 700 }}>{day.exercises.length} exercises</div>
-          <div style={{ color: C.sub, fontSize: 11 }}>~{day.estimatedMinutes} min</div>
-        </div>
-        <span style={{ color: C.sub, fontSize: 12, marginLeft: 4 }}>{expanded ? "▲" : "▼"}</span>
-      </button>
-      {expanded && (
-        <div style={{ padding: "0 12px 12px", borderTop: `1px solid ${C.border}` }}>
-          <div style={{ paddingTop: 12 }}>
-            {day.exercises.map((ex, i) => (
-              <ExerciseRow
-                key={ex.name + i}
-                ex={ex}
-                idx={i}
-                onRecycle={onRecycleExercise ? () => onRecycleExercise(i) : undefined}
-              />
-            ))}
-            {day.finisher && (
-              <div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 10, background: "rgba(245,166,35,0.08)", border: "1px solid rgba(245,166,35,0.35)" }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: C.gold, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 3 }}>🔥 Finisher</div>
-                <div style={{ fontSize: 12, color: C.text, lineHeight: 1.45 }}>{day.finisher}</div>
-              </div>
-            )}
-            <button onClick={logThisDay} style={{
-              width: "100%", marginTop: 10, padding: "12px", borderRadius: 12, border: "none", cursor: "pointer",
-              background: "linear-gradient(135deg,#1F5F3F,#4A9D6E)", color: "#fff", fontSize: 14, fontWeight: 800,
-            }}>
-              ✓ Use this workout → Log it
-            </button>
-            <div style={{ fontSize: 11, color: C.sub, textAlign: "center", marginTop: 6 }}>Opens Post Workout with these exercises. Add, remove or change sets and weights there.</div>
-          </div>
+    <div>
+      <div style={{ fontSize: 12.5, color: C.sub }}>Your plan · week of {new Date(days[0]?.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+      <h2 style={{ fontSize: 24, fontWeight: 900, margin: "4px 0 4px" }}>{s?.headline || "Your plan"}</h2>
+      {ended && (
+        <div style={{ marginTop: 10, padding: 14, borderRadius: 14, background: C.ghost, border: `1.5px solid ${C.mint}` }}>
+          <div style={{ fontWeight: 900 }}>This week is done 🎉</div>
+          <div style={{ fontSize: 13.5, color: C.sub, marginTop: 3 }}>Build next week. Your coach looks at what you actually logged and adjusts.</div>
+          <button type="button" onClick={onNextWeek} style={{ ...btn(), marginTop: 10 }}>Build next week</button>
         </div>
       )}
+      {s && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 8, marginTop: 12 }}>
+          {([["Calories", s.targets.calories.toLocaleString()], ["Protein", `${s.targets.protein} g`], ["Carbs", `${s.targets.carbs} g`], ["Fat", `${s.targets.fat} g`]] as const).map(([l, val]) => (
+            <div key={l} style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: "8px 11px" }}><div style={{ fontSize: 11, color: C.sub }}>{l} / day</div><div style={{ fontSize: 17, fontWeight: 900 }}>{val}</div></div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 16, paddingBottom: 4 }}>
+        {days.map((x, i) => {
+          const on = i === sel;
+          return (
+            <button key={x.date} type="button" onClick={() => setSel(i)} style={{
+              flex: "1 0 64px", minWidth: 64, padding: "8px 4px", borderRadius: 12, cursor: "pointer", fontFamily: "inherit",
+              border: `1.5px solid ${on ? C.mint : C.line}`, background: on ? C.ghost : C.card, color: on ? C.text : C.sub,
+            }}>
+              <div style={{ fontSize: 12, fontWeight: 800 }}>{DOW[dowOf(x.date)]}{x.date === today ? " ·" : ""}</div>
+              <div style={{ fontSize: 11, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.type === "rest" ? "Rest" : x.title}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      {d && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ background: C.card, border: `1.5px solid ${d.type === "rest" ? C.line : C.mint}`, borderRadius: 16, padding: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+              <div style={{ fontSize: 17, fontWeight: 900 }}>{d.type === "rest" ? "Rest and recover" : d.title}</div>
+              {d.minutes ? <span style={{ fontSize: 12, color: C.soft, fontWeight: 800 }}>{d.minutes} min</span> : null}
+            </div>
+            {d.focus && <div style={{ fontSize: 13, color: C.sub, marginTop: 2 }}>{d.focus}</div>}
+            {d.warmup && <div style={{ fontSize: 13, color: C.sub, marginTop: 8 }}>Warm-up: {d.warmup}</div>}
+            {d.exercises.map((e, i) => (
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "9px 0", borderTop: `1px solid #1C2621`, marginTop: i ? 0 : 8 }}>
+                <div style={{ minWidth: 0 }}><div style={{ fontSize: 14.5, fontWeight: 700 }}>{e.name}</div>{e.notes && <div style={{ fontSize: 12, color: C.faint, marginTop: 1 }}>{e.notes}</div>}</div>
+                <div style={{ fontSize: 13, color: C.sub, textAlign: "right", flexShrink: 0 }}>{e.sets} × {e.reps}{e.weight ? ` @ ${e.weight}` : ""}{e.rest ? <div style={{ fontSize: 11.5, color: C.faint }}>rest {e.rest}</div> : null}</div>
+              </div>
+            ))}
+            {(d.cardio || []).map((c, i) => <div key={"c" + i} style={{ fontSize: 14, padding: "8px 0", borderTop: `1px solid #1C2621` }}>🏃 {c.type} · {c.minutes} min{c.notes ? <span style={{ color: C.sub }}> · {c.notes}</span> : null}</div>)}
+            {d.tip && <div style={{ fontSize: 13, color: C.soft, marginTop: 10 }}>💡 {d.tip}</div>}
+            {d.exercises.length > 0 && <button type="button" onClick={logIt} style={{ ...btn(), marginTop: 12 }}>Log this workout</button>}
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 20 }}>
+            <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: 1, textTransform: "uppercase", color: C.soft }}>Meals</div>
+            <div style={{ fontSize: 12.5, color: C.sub }}>{totals.k.toLocaleString()} kcal · {totals.p} g protein</div>
+          </div>
+          {d.meals.map((m, i) => <MealCard key={i} m={m} />)}
+        </div>
+      )}
+
+      <button type="button" onClick={() => setShowGroceries((x) => !x)} style={{ ...btn(false), marginTop: 18 }}>🛒 {showGroceries ? "Hide" : "Show"} this week&apos;s grocery list</button>
+      {showGroceries && (
+        <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: "10px 14px", marginTop: 8, columnWidth: 220, fontSize: 13.5, lineHeight: 1.7 }}>
+          {groceries.map((g, i) => <div key={i}>☐ {g}</div>)}
+        </div>
+      )}
+      <button type="button" onClick={onRebuild} style={{ background: "none", border: "none", color: C.sub, fontSize: 13, fontWeight: 700, cursor: "pointer", marginTop: 18, padding: 0 }}>Change my answers and rebuild</button>
     </div>
   );
 }
 
-// ── Main Page ──────────────────────────────────────────────────────────────────
-
-export default function WorkoutPlanPage() {
-  const [goal, setGoal] = useState<Goal>("hypertrophy");
-  const [experience, setExperience] = useState<Experience>("intermediate");
-  const level: Level = levelForExperience(experience);
-  const [returning, setReturning] = useState(false);
-  const [secondaryGoal, setSecondaryGoal] = useState<Goal | null>(null);
-  const [trainingFor, setTrainingFor] = useState<TrainingFor>("none");
-  const [weeksOut, setWeeksOut] = useState<number | null>(null);
-  const [days, setDays] = useState<3 | 4 | 5 | 6>(4);
-  const [equipment, setEquipment] = useState<Equipment[]>(["Barbell", "Dumbbell", "Cable", "Machine", "Smith Machine", "EZ Bar"]);
-  const [plan, setPlan] = useState<WeeklyPlan | null>(null);
-  const [generating, setGenerating] = useState(false);
-  const [activeEquipGroup, setActiveEquipGroup] = useState<string>("🏋️ Full Gym");
-
-  // ── Personalization (all optional) ──
-  const [sex, setSex] = useState<Sex | "">("");
-  const [age, setAge] = useState<string>("");
-  const [heightFt, setHeightFt] = useState<string>("");
-  const [heightIn, setHeightIn] = useState<string>("");
-  const [weightLb, setWeightLb] = useState<string>("");
-  const [minutes, setMinutes] = useState<number | null>(null);
-  const [injuries, setInjuries] = useState<Injury[]>([]);
-
-  // ── Autofill from Stats → Body ──
-  // If the user saved Advanced Body Metrics on the Stats page, prefill the
-  // matching fields here (only if still empty) so they don't enter the same
-  // numbers twice. Everything stays editable — this is a starting point.
+// ── Page ─────────────────────────────────────────────────────────────────────
+export default function AiCoachPage() {
   const { user } = useAuth();
-  const [autofilledFromStats, setAutofilledFromStats] = useState(false);
+  const [step, setStep] = useState<"loading" | "intake" | "confirm" | "building" | "plan">("loading");
+  const [intake, setIntake] = useState<CoachIntake>(DEFAULT_INTAKE);
+  const [summary, setSummary] = useState<CoachSummary | null>(null);
+  const [plan, setPlan] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [progress, setProgress] = useState(0);
+
   useEffect(() => {
     if (!user) return;
-    let alive = true;
     (async () => {
-      const { data } = await supabase
-        .from("users")
-        .select("body_weight_lbs,height_in,date_of_birth,biological_sex")
-        .eq("id", user.id)
-        .single();
-      if (!alive || !data) return;
-      let any = false;
-      if (data.biological_sex === "male" || data.biological_sex === "female") {
-        setSex(prev => prev || (data.biological_sex as Sex));
-        any = true;
-      }
-      if (data.date_of_birth) {
-        const dob = new Date(data.date_of_birth);
-        const yrs = Math.floor((Date.now() - dob.getTime()) / 31557600000);
-        if (!isNaN(yrs) && yrs > 10 && yrs < 100) {
-          setAge(prev => prev || String(yrs));
-          any = true;
+      const r = await coachApi("get");
+      let base: CoachIntake = { ...DEFAULT_INTAKE, ...(r.intake || {}) };
+      if (!r.intake) {
+        // First time: pre-fill body stats from Stats → Body.
+        const { data } = await (supabase.from("users") as any).select("body_weight_lbs,height_in,date_of_birth,biological_sex").eq("id", user.id).single();
+        if (data) {
+          const yrs = data.date_of_birth ? Math.floor((Date.now() - new Date(data.date_of_birth).getTime()) / 31557600000) : null;
+          base = { ...base, heightIn: data.height_in || null, weightLb: data.body_weight_lbs ? Math.round(data.body_weight_lbs) : null,
+            age: yrs && yrs > 10 && yrs < 100 ? yrs : null, sex: data.biological_sex === "male" || data.biological_sex === "female" ? data.biological_sex : "unspecified" };
         }
       }
-      if (data.height_in && data.height_in > 0) {
-        setHeightFt(prev => prev || String(Math.floor(data.height_in / 12)));
-        setHeightIn(prev => prev || String(Math.round(data.height_in % 12)));
-        any = true;
-      }
-      if (data.body_weight_lbs && data.body_weight_lbs > 0) {
-        setWeightLb(prev => prev || String(Math.round(data.body_weight_lbs)));
-        any = true;
-      }
-      if (any) setAutofilledFromStats(true);
+      setIntake(base);
+      if (r.plan) { setPlan(r.plan); setSummary(r.plan.summary || null); setStep("plan"); }
+      else setStep("intake");
     })();
-    return () => { alive = false; };
   }, [user]);
 
-  // Restore the most recent plan from localStorage on mount so users see
-  // their last generated plan when they return to this page (instead of
-  // having to re-generate).
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem("fit_ai_plan");
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (saved?.plan) setPlan(saved.plan);
+  const review = async () => {
+    if (!intake.goal) { setErr("Pick your main goal first."); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    setBusy(true); setErr("");
+    const r = await coachApi("summary", { intake });
+    setBusy(false);
+    if (r.error || !r.summary) { setErr(r.error || "The coach couldn't read that. Try again."); return; }
+    setSummary(r.summary); setStep("confirm"); window.scrollTo({ top: 0 });
+  };
+
+  const build = useCallback(async (useSummary: CoachSummary, useIntake: CoachIntake) => {
+    setStep("building"); setErr(""); setProgress(0); window.scrollTo({ top: 0 });
+    const start = localDate();
+    const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+    const jobs = dates.flatMap((date, index) => (["workout", "meals"] as const).map((part) => ({ date, index, part })));
+    const results: Record<string, any> = {};
+    let done = 0;
+    const run = async (j: typeof jobs[number]) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const r = await coachApi("day", { intake: useIntake, summary: useSummary, date: j.date, index: j.index, part: j.part });
+        if (r.day) { results[`${j.date}:${j.part}`] = r.day; break; }
+        if (r.error && /limit/i.test(r.error)) throw new Error(r.error);
       }
-    } catch { /* ignore corrupt cache */ }
+      done++; setProgress(done / jobs.length);
+    };
+    try {
+      // 4 at a time keeps it quick without flooding the AI.
+      const queue = [...jobs];
+      await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await run(queue.shift()!); }));
+      const days: PlanDay[] = dates.map((date) => {
+        const w = results[`${date}:workout`], m = results[`${date}:meals`];
+        const slot = useSummary.split.find((x) => x.day === dowOf(date));
+        return {
+          date, type: w?.type || slot?.type || "rest", title: w?.title || slot?.title || "Rest", focus: w?.focus || "", minutes: w?.minutes || slot?.minutes || 0,
+          warmup: w?.warmup || "", tip: w?.tip || "", exercises: w?.exercises || [], cardio: w?.cardio || [], meals: m?.meals || [],
+        };
+      });
+      const missing = days.filter((x) => !x.meals.length || (x.type === "lift" && !x.exercises.length)).length;
+      if (missing > 2) throw new Error("The coach had trouble building a few days. Try again.");
+      const r = await coachApi("save", { summary: useSummary, intake: useIntake, days });
+      if (r.error || !r.plan) throw new Error(r.error || "Couldn't save your plan.");
+      setPlan(r.plan); setStep("plan");
+    } catch (e: any) {
+      setErr(e?.message || "Something went wrong."); setStep("confirm");
+    }
   }, []);
 
-  const handleEquipGroup = (groupLabel: string, items: Equipment[]) => {
-    setActiveEquipGroup(groupLabel);
-    setEquipment(items);
-  };
-
-  const toggleEquipment = (eq: Equipment) => {
-    setEquipment(prev =>
-      prev.includes(eq) ? prev.filter(e => e !== eq) : [...prev, eq]
-    );
-    setActiveEquipGroup("Custom");
-  };
-
-  const generate = useCallback(() => {
-    setGenerating(true);
-    setTimeout(() => {
-      const totalIn = (parseInt(heightFt) || 0) * 12 + (parseInt(heightIn) || 0);
-      const lb = parseFloat(weightLb) || 0;
-      const ageNum = parseInt(age) || 0;
-      const config: PlanConfig = {
-        goal, level, daysPerWeek: days, equipment,
-        sex: sex || undefined,
-        age: ageNum > 0 ? ageNum : undefined,
-        heightCm: totalIn > 0 ? Math.round(totalIn * 2.54) : undefined,
-        weightKg: lb > 0 ? Math.round(lb * 0.453592) : undefined,
-        minutesPerSession: minutes || undefined,
-        injuries: injuries.length > 0 ? injuries : undefined,
-        experience,
-        returningFromBreak: returning || undefined,
-        secondaryGoal: secondaryGoal && secondaryGoal !== goal ? secondaryGoal : undefined,
-        trainingFor,
-        weeksOut: trainingFor !== "none" && weeksOut ? weeksOut : undefined,
-      };
-      const newPlan = generatePlan(config);
-      setPlan(newPlan);
-      setGenerating(false);
-      // Persist for the Post page to read. Saved with a timestamp so we
-      // could later show "Generated 2 days ago" or expire stale plans.
-      try {
-        localStorage.setItem("fit_ai_plan", JSON.stringify({
-          plan: newPlan,
-          generatedAt: Date.now(),
-        }));
-      } catch { /* localStorage might be full or disabled */ }
-    }, 600);
-  }, [goal, level, days, equipment, sex, age, heightFt, heightIn, weightLb, minutes, injuries, experience, returning, secondaryGoal, trainingFor, weeksOut]);
-
-  // Swap a single exercise in a single training day for a different one
-  // from the same muscle group. Updates state AND localStorage so the
-  // change survives page reload. Excludes other exercises in the same day
-  // so the swap doesn't pick a duplicate.
-  const handleRecycleExercise = useCallback((dayNum: number, exIdx: number) => {
-    setPlan(prev => {
-      if (!prev) return prev;
-      const dayIdx = prev.days.findIndex(d => d.dayNum === dayNum);
-      if (dayIdx < 0) return prev;
-      const day = prev.days[dayIdx];
-      const current = day.exercises[exIdx];
-      if (!current) return prev;
-
-      const otherNames = day.exercises.filter((_, i) => i !== exIdx).map(e => e.name);
-      const replacement = swapExercise(current, equipment, otherNames);
-      if (!replacement) return prev; // no candidates available — leave unchanged
-
-      const newExercises = day.exercises.map((e, i) => i === exIdx ? replacement : e);
-      const newDay = { ...day, exercises: newExercises };
-      const newDays = prev.days.map((d, i) => i === dayIdx ? newDay : d);
-      const updated = { ...prev, days: newDays };
-
-      // Persist to localStorage so the Post page sees the swap when
-      // importing this day later.
-      try {
-        localStorage.setItem("fit_ai_plan", JSON.stringify({
-          plan: updated,
-          generatedAt: Date.now(),
-        }));
-      } catch { /* ignore */ }
-
-      return updated;
-    });
-  }, [equipment]);
-
-  // BMI readout (rough guide only — see note in the UI). US units in, metric math.
-  const _totalIn = (parseInt(heightFt) || 0) * 12 + (parseInt(heightIn) || 0);
-  const _lb = parseFloat(weightLb) || 0;
-  const bmi = _totalIn > 0 && _lb > 0 ? (703 * _lb) / (_totalIn * _totalIn) : null;
-  const bmiCat = bmi === null ? "" : bmi < 18.5 ? "Underweight" : bmi < 25 ? "Normal" : bmi < 30 ? "Overweight" : "Obese";
-  const inputStyle: CSSProperties = {
-    width: "100%", padding: "11px 12px", borderRadius: 12, boxSizing: "border-box",
-    background: "#161616", border: `1.5px solid ${C.border}`, color: C.text,
-    fontSize: 15, fontWeight: 700, outline: "none",
-  };
-
   return (
-    <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "system-ui, -apple-system, sans-serif" }}>
-      {/* Header */}
-      <div style={{ padding: "24px 20px 0", maxWidth: 700, margin: "0 auto" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4 }}>
-          <div style={{
-            width: 44, height: 44, borderRadius: 14, background: C.purpleBg,
-            border: `2px solid ${C.purple}`, display: "flex", alignItems: "center",
-            justifyContent: "center", fontSize: 22,
-          }}>🤖</div>
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.text }}>
+      <div style={{ maxWidth: 720, margin: "0 auto", padding: "22px 18px 120px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ width: 44, height: 44, borderRadius: 14, background: C.green, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22 }}>🤖</div>
           <div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: C.text }}>AI Workout Planner</h1>
-            <p style={{ margin: 0, fontSize: 12, color: C.sub }}>Personalized weekly plan — 100% free, instant</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Config Form */}
-      <div style={{ padding: "20px", maxWidth: 700, margin: "0 auto" }}>
-
-        {/* Goal */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Your Goal</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: 8 }}>
-            {GOALS.map(g => (
-              <button key={g.value} onClick={() => { setGoal(g.value); if (secondaryGoal === g.value) setSecondaryGoal(null); }} style={{
-                padding: "12px 10px", borderRadius: 12, cursor: "pointer", textAlign: "left",
-                background: goal === g.value ? C.purpleBg : "#161616",
-                border: `1.5px solid ${goal === g.value ? C.purple : C.border}`,
-                transition: "all 0.15s",
-              }}>
-                <div style={{ fontSize: 20, marginBottom: 4 }}>{g.emoji}</div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{g.label}</div>
-                <div style={{ fontSize: 10, color: C.sub, marginTop: 2 }}>{g.desc}</div>
-              </button>
-            ))}
+            <div style={{ fontSize: 22, fontWeight: 900 }}>AI Coach</div>
+            <div style={{ fontSize: 13, color: C.sub }}>Workouts and nutrition built for you, adjusted as you log</div>
           </div>
         </div>
 
-        {/* Secondary goal */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>Secondary Goal <span style={{ textTransform: "none", fontWeight: 600, opacity: 0.7 }}>· optional</span></div>
-          <div style={{ fontSize: 11, color: C.sub, marginBottom: 10, opacity: 0.9 }}>Blended into your main goal — e.g. build muscle while getting stronger.</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {GOALS.filter(g => g.value !== goal).map(g => {
-              const on = secondaryGoal === g.value;
-              return (
-                <button key={g.value} onClick={() => setSecondaryGoal(on ? null : g.value)} style={{
-                  padding: "8px 14px", borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: "pointer",
-                  background: on ? "#1E3D34" : "#161616", color: on ? "#A7DCC4" : C.sub,
-                  border: `1px solid ${on ? C.purple : C.border}`, transition: "all 0.15s",
-                }}>{g.emoji} {g.label}</button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Training for */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>Training For <span style={{ textTransform: "none", fontWeight: 600, opacity: 0.7 }}>· optional</span></div>
-          <div style={{ fontSize: 11, color: C.sub, marginBottom: 10, opacity: 0.9 }}>Adds event-specific lifts, off-day sessions and finishers.</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 }}>
-            {TRAINING_FOR.map(t => {
-              const on = trainingFor === t.value;
-              return (
-                <button key={t.value} onClick={() => setTrainingFor(t.value)} style={{
-                  padding: "10px 10px", borderRadius: 12, cursor: "pointer", textAlign: "left",
-                  display: "flex", alignItems: "center", gap: 8,
-                  background: on ? C.purpleBg : "#161616",
-                  border: `1.5px solid ${on ? C.purple : C.border}`, transition: "all 0.15s",
-                }}>
-                  <span style={{ fontSize: 18 }}>{t.emoji}</span>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: C.text }}>{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          {trainingFor !== "none" && (
-            <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 11, color: C.sub, marginBottom: 6, fontWeight: 700 }}>When is it?</div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {WEEKS_OUT.map(w => {
-                  const on = weeksOut === w.value;
-                  return (
-                    <button key={w.label} onClick={() => setWeeksOut(w.value)} style={{
-                      padding: "6px 12px", borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: "pointer",
-                      background: on ? "#1E3D34" : "#161616", color: on ? "#A7DCC4" : C.sub,
-                      border: `1px solid ${on ? C.purple : C.border}`, transition: "all 0.15s",
-                    }}>{w.label}</button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Experience */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Experience Level</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 8 }}>
-            {EXPERIENCES.map(l => (
-              <button key={l.value} onClick={() => setExperience(l.value)} style={{
-                padding: "12px 8px", borderRadius: 12, cursor: "pointer", textAlign: "center",
-                background: experience === l.value ? C.purpleBg : "#161616",
-                border: `1.5px solid ${experience === l.value ? C.purple : C.border}`,
-                transition: "all 0.15s",
-              }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{l.label}</div>
-                <div style={{ fontSize: 10, color: C.sub, marginTop: 2 }}>{l.desc}</div>
-              </button>
-            ))}
-          </div>
-          <button onClick={() => setReturning(r => !r)} style={{
-            marginTop: 10, display: "flex", alignItems: "center", gap: 10, width: "100%",
-            padding: "10px 12px", borderRadius: 12, cursor: "pointer", textAlign: "left",
-            background: returning ? C.purpleBg : "#161616",
-            border: `1.5px solid ${returning ? C.purple : C.border}`,
-          }}>
-            <span style={{ width: 20, height: 20, borderRadius: 6, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 900, color: "#fff", background: returning ? C.purple : "transparent", border: `1.5px solid ${returning ? C.purple : "#3A4A40"}` }}>{returning ? "✓" : ""}</span>
-            <span>
-              <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: C.text }}>Coming back from a break</span>
-              <span style={{ display: "block", fontSize: 11, color: C.sub }}>3+ weeks off — we'll ease the volume back in</span>
-            </span>
-          </button>
-        </div>
-
-        {autofilledFromStats && (
-          <div style={{ display: "flex", alignItems: "center", gap: 7, background: "rgba(46,125,84,0.10)", border: "1px solid rgba(46,125,84,0.45)", borderRadius: 10, padding: "9px 12px", marginBottom: 16, fontSize: 12, color: "#4A9D6E" }}>
-            <span style={{ fontWeight: 800 }}>✓</span>
-            <span>Filled from your saved body metrics — edit below, or update them on <Link href="/stats" style={{ color: "#4A9D6E", fontWeight: 800, textDecoration: "underline" }}>Stats → Body</Link>.</span>
+        {step === "loading" && <div style={{ color: C.sub, textAlign: "center", marginTop: 60 }}>Loading…</div>}
+        {step === "intake" && <Intake value={intake} onChange={setIntake} onSubmit={review} busy={busy} err={err} />}
+        {step === "confirm" && summary && (
+          <div style={{ marginTop: 18 }}>
+            {err && <div role="alert" style={{ color: "#FCA5A5", fontSize: 13.5, marginBottom: 12 }}>{err}</div>}
+            <Confirm s={summary} busy={busy} onEdit={() => { setStep("intake"); window.scrollTo({ top: 0 }); }} onConfirm={() => build(summary, intake)} />
           </div>
         )}
-        {/* Sex */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Sex <span style={{ textTransform: "none", fontWeight: 600, opacity: 0.7 }}>· optional</span></div>
-          <div style={{ display: "flex", gap: 8 }}>
-            {SEX_OPTIONS.map(s => (
-              <button key={s.value} onClick={() => setSex(prev => prev === s.value ? "" : s.value)} style={{
-                flex: 1, padding: "12px 8px", borderRadius: 12, cursor: "pointer", textAlign: "center",
-                background: sex === s.value ? C.purpleBg : "#161616",
-                border: `1.5px solid ${sex === s.value ? C.purple : C.border}`,
-                transition: "all 0.15s",
-              }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{s.label}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* About You — age + body (drives recovery + BMI guidance) */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>About You <span style={{ textTransform: "none", fontWeight: 600, opacity: 0.7 }}>· optional, sharpens the plan</span></div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 90px" }}>
-              <div style={{ fontSize: 11, color: C.sub, marginBottom: 5 }}>Age</div>
-              <input type="number" inputMode="numeric" value={age} onChange={e => setAge(e.target.value)} placeholder="—" style={inputStyle} />
+        {step === "building" && (
+          <div style={{ textAlign: "center", marginTop: 60 }}>
+            <div style={{ fontSize: 44 }}>🧠</div>
+            <div style={{ fontSize: 20, fontWeight: 900, marginTop: 8 }}>Building your week</div>
+            <div style={{ fontSize: 14, color: C.sub, marginTop: 6 }}>Workouts, meals and recipes for all 7 days. About a minute.</div>
+            <div style={{ height: 8, borderRadius: 8, background: C.line, overflow: "hidden", maxWidth: 360, margin: "18px auto 0" }}>
+              <div style={{ height: "100%", width: `${Math.round(progress * 100)}%`, background: C.mint, transition: "width .3s" }} />
             </div>
-            <div style={{ flex: "1 1 70px" }}>
-              <div style={{ fontSize: 11, color: C.sub, marginBottom: 5 }}>Height (ft)</div>
-              <input type="number" inputMode="numeric" value={heightFt} onChange={e => setHeightFt(e.target.value)} placeholder="—" style={inputStyle} />
-            </div>
-            <div style={{ flex: "1 1 70px" }}>
-              <div style={{ fontSize: 11, color: C.sub, marginBottom: 5 }}>Height (in)</div>
-              <input type="number" inputMode="numeric" value={heightIn} onChange={e => setHeightIn(e.target.value)} placeholder="—" style={inputStyle} />
-            </div>
-            <div style={{ flex: "1 1 90px" }}>
-              <div style={{ fontSize: 11, color: C.sub, marginBottom: 5 }}>Weight (lb)</div>
-              <input type="number" inputMode="numeric" value={weightLb} onChange={e => setWeightLb(e.target.value)} placeholder="—" style={inputStyle} />
-            </div>
+            <div style={{ fontSize: 12.5, color: C.sub, marginTop: 8 }}>{Math.round(progress * 100)}%</div>
           </div>
-          {bmi !== null && (
-            <div style={{ marginTop: 10, fontSize: 12, lineHeight: 1.5 }}>
-              <span style={{ color: "#4A9D6E", fontWeight: 800 }}>BMI {bmi.toFixed(1)}</span>
-              <span style={{ fontWeight: 700, color: C.text }}> · {bmiCat}</span>
-              <span style={{ color: C.sub }}> — a rough guide only; your goal and experience drive the plan far more than this number.</span>
-            </div>
-          )}
-        </div>
-
-        {/* Days per week */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Days Per Week</div>
-          <div style={{ display: "flex", gap: 8 }}>
-            {DAYS_OPTIONS.map(d => (
-              <button key={d.value} onClick={() => setDays(d.value)} style={{
-                flex: 1, padding: "12px 8px", borderRadius: 12, cursor: "pointer", textAlign: "center",
-                background: days === d.value ? C.purpleBg : "#161616",
-                border: `1.5px solid ${days === d.value ? C.purple : C.border}`,
-                transition: "all 0.15s",
-              }}>
-                <div style={{ fontSize: 15, fontWeight: 700, color: C.text }}>{d.value}</div>
-                <div style={{ fontSize: 10, color: C.sub }}>days</div>
-              </button>
-            ))}
+        )}
+        {step === "plan" && plan && (
+          <div style={{ marginTop: 18 }}>
+            {err && <div role="alert" style={{ color: "#FCA5A5", fontSize: 13.5, marginBottom: 12 }}>{err}</div>}
+            <PlanView plan={plan}
+              onRebuild={() => { setStep("intake"); window.scrollTo({ top: 0 }); }}
+              onNextWeek={() => { const s = plan.summary as CoachSummary; const i = (plan.intake as CoachIntake) || intake; if (s) build(s, i); else setStep("intake"); }} />
           </div>
-        </div>
-
-        {/* Time per session — drives how many exercises per day */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Time Per Session <span style={{ textTransform: "none", fontWeight: 600, opacity: 0.7 }}>· optional</span></div>
-          <div style={{ display: "flex", gap: 8 }}>
-            {MINUTES_OPTIONS.map(m => (
-              <button key={m.value} onClick={() => setMinutes(prev => prev === m.value ? null : m.value)} style={{
-                flex: 1, padding: "12px 6px", borderRadius: 12, cursor: "pointer", textAlign: "center",
-                background: minutes === m.value ? C.purpleBg : "#161616",
-                border: `1.5px solid ${minutes === m.value ? C.purple : C.border}`,
-                transition: "all 0.15s",
-              }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: C.text }}>{m.value}</div>
-                <div style={{ fontSize: 10, color: C.sub }}>min</div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Equipment */}
-        <div style={{ marginBottom: 28 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Equipment Available</div>
-          {/* Preset groups */}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-            {EQUIPMENT_GROUPS.map(g => (
-              <button key={g.label} onClick={() => handleEquipGroup(g.label, g.items)} style={{
-                padding: "6px 12px", borderRadius: 999, fontSize: 11, fontWeight: 700, cursor: "pointer",
-                background: activeEquipGroup === g.label ? C.purple : "#161D19",
-                color: activeEquipGroup === g.label ? "#fff" : C.sub,
-                border: `1px solid ${activeEquipGroup === g.label ? C.purple : C.border}`,
-                transition: "all 0.15s",
-              }}>{g.label}</button>
-            ))}
-          </div>
-          {/* Individual toggles */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {EQUIPMENT_TYPES.map(eq => (
-              <button key={eq} onClick={() => toggleEquipment(eq)} style={{
-                padding: "5px 10px", borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: "pointer",
-                background: equipment.includes(eq) ? "#1E3D34" : "#161616",
-                color: equipment.includes(eq) ? "#A7DCC4" : C.sub,
-                border: `1px solid ${equipment.includes(eq) ? C.purple : C.border}`,
-                transition: "all 0.15s",
-              }}>{eq}</button>
-            ))}
-          </div>
-        </div>
-
-        {/* Injuries / areas to protect — swaps out exercises that load them */}
-        <div style={{ marginBottom: 28 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>Injuries / Areas to Protect <span style={{ textTransform: "none", fontWeight: 600, opacity: 0.7 }}>· optional</span></div>
-          <div style={{ fontSize: 11, color: C.sub, marginBottom: 10, opacity: 0.9 }}>We'll swap out exercises that stress these areas.</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {INJURY_OPTIONS.map(inj => {
-              const on = injuries.includes(inj.value);
-              return (
-                <button key={inj.value} onClick={() => setInjuries(prev => on ? prev.filter(x => x !== inj.value) : [...prev, inj.value])} style={{
-                  padding: "6px 12px", borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: "pointer",
-                  background: on ? "#1E3D34" : "#161616",
-                  color: on ? "#A7DCC4" : C.sub,
-                  border: `1px solid ${on ? C.purple : C.border}`,
-                  transition: "all 0.15s",
-                }}>{on ? "✓ " : ""}{inj.label}</button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Generate Button */}
-        <button onClick={generate} disabled={generating} style={{
-          width: "100%", padding: "16px", borderRadius: 14, cursor: generating ? "not-allowed" : "pointer",
-          background: generating ? C.purpleMid : `linear-gradient(135deg, ${C.purple}, #4A9D6E)`,
-          border: "none", color: "#fff", fontSize: 16, fontWeight: 900, letterSpacing: "0.01em",
-          boxShadow: generating ? "none" : `0 4px 24px ${C.purple}44`,
-          transition: "all 0.2s",
-        }}>
-          {generating ? "⚡ Generating your plan..." : "🤖 Generate My Plan"}
-        </button>
+        )}
       </div>
-
-      {/* Plan Output */}
-      {plan && (
-        <div style={{ padding: "0 20px 80px", maxWidth: 700, margin: "0 auto" }}>
-          {/* Plan Header */}
-          <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "20px", marginBottom: 20 }}>
-            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-              <div>
-                <div style={{ fontSize: 20, fontWeight: 900, color: C.text }}>{plan.splitName}</div>
-                <div style={{ fontSize: 13, color: C.sub, marginTop: 4 }}>
-                  {GOALS.find(g => g.value === plan.goal)?.emoji}{" "}
-                  {GOALS.find(g => g.value === plan.goal)?.label}
-                  {plan.secondaryGoal ? ` + ${GOALS.find(g => g.value === plan.secondaryGoal)?.label}` : ""} ·{" "}
-                  {plan.experience ? EXPERIENCES.find(e => e.value === plan.experience)?.label : plan.level.charAt(0).toUpperCase() + plan.level.slice(1)}
-                </div>
-                {plan.trainingFor && (
-                  <div style={{ fontSize: 12, color: "#4A9D6E", fontWeight: 700, marginTop: 4 }}>
-                    {TRAINING_FOR.find(t => t.value === plan.trainingFor)?.emoji} Training for {TRAINING_FOR.find(t => t.value === plan.trainingFor)?.label}
-                    {plan.phase ? <span style={{ color: C.gold }}> · {plan.phase}</span> : null}
-                  </div>
-                )}
-              </div>
-              <div style={{ textAlign: "right" }}>
-                <div style={{ fontSize: 22, fontWeight: 900, color: "#4A9D6E" }}>{plan.weeklyVolume}</div>
-                <div style={{ fontSize: 11, color: C.sub }}>weekly total</div>
-              </div>
-            </div>
-
-            {/* Week grid */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, marginTop: 16 }}>
-              {DAY_NAMES.map((name, i) => {
-                const dayNum = i + 1;
-                const isRest = plan.restDays.includes(dayNum);
-                const trainingDay = plan.days.find(d => d.dayNum === dayNum);
-                const extra = plan.extraSessions?.find(x => x.dayNum === dayNum);
-                return (
-                  <div key={name} style={{
-                    textAlign: "center", padding: "8px 4px", borderRadius: 8,
-                    background: isRest ? "#161616" : C.purpleBg,
-                    border: `1px solid ${isRest ? C.border : C.purple}`,
-                  }}>
-                    <div style={{ fontSize: 9, fontWeight: 700, color: C.sub, textTransform: "uppercase" }}>{name}</div>
-                    <div style={{ fontSize: 10, color: isRest ? C.sub : "#4A9D6E", fontWeight: 700, marginTop: 2 }}>
-                      {isRest ? (extra ? <span style={{ color: C.gold }}>{extra.emoji}</span> : "REST") : trainingDay?.label.split(" ")[0] ?? ""}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Training Days */}
-          <div style={{ marginBottom: 12, fontSize: 12, fontWeight: 700, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em" }}>
-            Your Weekly Schedule
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 24 }}>
-            {Array.from({ length: 7 }, (_, i) => {
-              const dayNum = i + 1;
-              const isRest = plan.restDays.includes(dayNum);
-              const trainingDay = plan.days.find(d => d.dayNum === dayNum);
-              return (
-                <div key={dayNum} style={{ display: "grid", gridTemplateColumns: "40px 1fr", gap: 10, alignItems: "start" }}>
-                  <div style={{ paddingTop: 14, textAlign: "center" }}>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: C.sub, textTransform: "uppercase" }}>{DAY_NAMES[i]}</div>
-                  </div>
-                  <DayCard
-                    day={trainingDay}
-                    isRest={isRest}
-                    dayNum={dayNum}
-                    extra={plan.extraSessions?.find(x => x.dayNum === dayNum)}
-                    onRecycleExercise={trainingDay ? (exIdx) => handleRecycleExercise(dayNum, exIdx) : undefined}
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Tips */}
-          <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "16px 20px" }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: "#4A9D6E", marginBottom: 12 }}>💡 Pro Tips for {GOALS.find(g => g.value === plan.goal)?.label}</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {plan.tips.map((tip, i) => (
-                <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                  <span style={{ color: C.gold, flexShrink: 0 }}>→</span>
-                  <span style={{ fontSize: 12, color: C.sub, lineHeight: 1.5 }}>{tip}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Regenerate */}
-          <button onClick={generate} disabled={generating} style={{
-            width: "100%", marginTop: 16, padding: "13px", borderRadius: 12,
-            cursor: generating ? "not-allowed" : "pointer",
-            background: generating
-              ? "rgba(46,125,84,0.15)"
-              : `linear-gradient(135deg,${C.purple},#4A9D6E)`,
-            border: `1px solid ${generating ? C.purple : "transparent"}`,
-            color: "#fff", fontSize: 14, fontWeight: 800,
-            opacity: generating ? 0.7 : 1,
-            transition: "all 0.2s",
-          }}>
-            {generating ? "⚡ Generating new plan..." : "🔄 Regenerate Plan"}
-          </button>
-        </div>
-      )}
     </div>
   );
 }
