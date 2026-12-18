@@ -11,6 +11,7 @@ import * as GCH from '@/lib/groupChallenges';
 import * as CC from '@/lib/coupleChallenges';
 import * as GBD from '@/lib/groupBadgeDefs'
 import { crewAction, CREW_ACTIONS } from '@/lib/crewServer';
+import { gpAction, GP_ACTIONS } from '@/lib/groupPostsServer';
 
 // Mark as dynamic to avoid static collection at build time
 export const dynamic = 'force-dynamic';
@@ -3870,6 +3871,15 @@ async function handlePOST(req: NextRequest) {
       const detail = g.target ? `Goal: ${Number(g.target).toLocaleString()}${unit ? ' ' + unit : ''}${by}` : null;
       await admin.from('feed_events').insert({ user_id: cid, kind: 'goal', ref_id: g.id, title: g.title, emoji: g.emoji || '🎯', detail });
       return NextResponse.json({ ok: true });
+    }
+
+    // ── Group posts (polls, questions, recipes, check-ins) — lib/groupPostsServer.ts
+    if (typeof action === 'string' && GP_ACTIONS.has(action)) {
+      const cid = await callerId(req);
+      const out: any = await gpAction(action, payload, cid, admin, sendPushToUser);
+      const status = out?.status && out?.error ? out.status : 200;
+      if (out && 'status' in out) delete out.status;
+      return NextResponse.json(out, { status });
     }
 
     // ── Accountability groups ("crews") — see lib/crewServer.ts ────────────

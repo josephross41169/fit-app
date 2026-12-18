@@ -6,9 +6,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { GroupPostCard, gpApi, thisWeek } from "@/components/GroupPosts";
 
 export type FeedEvent = {
-  id: string; user_id: string; kind: "goal" | "challenge" | "badge";
+  id: string; user_id: string; kind: "goal" | "challenge" | "badge" | "group_post";
+  post?: any; // kind "group_post": a post from one of your groups
   title: string; emoji: string | null; detail: string | null; photo: string | null;
   created_at: string;
   users?: { id: string; username: string; full_name: string | null; avatar_url: string | null } | null;
@@ -46,11 +48,22 @@ export function useFeedEvents(enabled: boolean, refreshKey: any = 0): FeedEvent[
     if (!enabled) return;
     let alive = true;
     (async () => {
-      try {
-        const res = await fetch("/api/db", { method: "POST", headers: await authHeaders(), body: JSON.stringify({ action: "get_feed_events", payload: {} }) });
-        const json = await res.json().catch(() => ({}));
-        if (alive && Array.isArray(json.events)) setEvents(json.events);
-      } catch {}
+      // Feed events + posts from the groups you're in (shown in time order).
+      const [ev, gp] = await Promise.all([
+        (async () => {
+          try {
+            const res = await fetch("/api/db", { method: "POST", headers: await authHeaders(), body: JSON.stringify({ action: "get_feed_events", payload: {} }) });
+            const json = await res.json().catch(() => ({}));
+            return Array.isArray(json.events) ? json.events : [];
+          } catch { return []; }
+        })(),
+        gpApi("gp_feed", { week: thisWeek() }).then((r: any) => (Array.isArray(r?.posts) ? r.posts : [])),
+      ]);
+      const groupPosts: FeedEvent[] = gp.map((p: any) => ({
+        id: `gp-${p.id}`, user_id: p.user_id, kind: "group_post", title: "", emoji: null, detail: null, photo: null,
+        created_at: p.created_at, users: p.user, post: p,
+      }));
+      if (alive) setEvents([...ev, ...groupPosts]);
     })();
     return () => { alive = false; };
   }, [enabled, refreshKey]);
@@ -85,6 +98,7 @@ function ago(iso: string) {
 
 export function FeedEventCard({ ev }: { ev: FeedEvent }) {
   const router = useRouter();
+  if (ev.kind === "group_post" && ev.post) return <GroupPostCard post={ev.post} showGroup />;
   const u = ev.users;
   const name = u?.full_name || u?.username || "Someone";
   const initials = name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase();

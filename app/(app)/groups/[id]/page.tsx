@@ -17,6 +17,7 @@ import GroupHighlights from "@/components/GroupHighlights";
 import GroupBadges from "@/components/GroupBadges";
 import GroupChallenges from "@/components/GroupChallenges";
 import GroupActivityFeed from "@/components/GroupActivityFeed";
+import GroupPosts from "@/components/GroupPosts";
 import PostDeleteMenu from "@/components/PostDeleteMenu";
 import { profileHref } from "@/lib/profileLink";
 import GroupHistory from "@/components/GroupHistory";
@@ -3424,25 +3425,15 @@ export default function GroupPage() {
             <span style={{ color:catColor, fontSize:26, fontWeight:300 }}>›</span>
           </button>
 
-          {/* Main tabs */}
-          <div className="groups-tabs" style={{ display:"flex", gap:4, marginBottom:20, background:C.white, borderRadius:14, padding:4, border:`2px solid ${C.blueMid}` }}>
-            {([
-              { key:"activity",    label:"📋 Activity" },
-              { key:"posts",       label:"📸 Posts" },
-            ] as const).map(t => (
-              <button key={t.key} onClick={() => setTab(t.key)} style={{
-                flex:1, padding:"11px 4px", borderRadius:10, border:"none",
-                background: tab===t.key ? `linear-gradient(135deg,${catColor},${catColor}CC)` : "transparent",
-                color: tab===t.key ? "#fff" : C.sub,
-                fontWeight:800, fontSize:13, cursor:"pointer", transition:"all 0.15s", whiteSpace:"nowrap",
-              }}>{t.label}</button>
-            ))}
-          </div>
-
-          {/* ── ACTIVITY (members' daily activity cards) ── */}
-          {tab === "activity" && (
-            <GroupActivityFeed accent={catColor} members={displayMembers.map((m: any) => ({ userId: m.userId, name: m.name, username: m.username, avatarUrl: m.avatarUrl, avatar: m.avatar }))} />
-          )}
+          {/* Posts first, then members' activity underneath (no tabs). */}
+          {tab === "activity" && (<>
+            {dbGroup?.id && (
+              <GroupPosts groupId={dbGroup.id} accent={catColor} isMember={!!(joined || isMemberDB || isOwnerDB || isModDB)} />
+            )}
+            <div style={{ marginTop: 8 }}>
+              <GroupActivityFeed accent={catColor} members={displayMembers.map((m: any) => ({ userId: m.userId, name: m.name, username: m.username, avatarUrl: m.avatarUrl, avatar: m.avatar }))} />
+            </div>
+          </>)}
 
           </>)}
           </>)}
