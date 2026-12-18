@@ -361,7 +361,7 @@ export default function OnboardingPage() {
         const r = await fetch("/api/db", {
           method: "POST",
           headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) },
-          body: JSON.stringify({ action: "crew_join_pool", payload: {} }),
+          body: JSON.stringify({ action: "crew_join_pool", payload: { tz: new Date().getTimezoneOffset() } }),
         });
         const d = await r.json().catch(() => ({}));
         setCrewResult(d.crewId ? "matched" : "waiting");
