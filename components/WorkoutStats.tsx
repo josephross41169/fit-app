@@ -112,7 +112,7 @@ function MonthGrid({ year, month, days, color, size, labels = true, title }: { y
     </div>
   );
 }
-function Calendar({ mode, start, days, color, small }: { mode: Mode; start: Date; days: Set<string>; color: string; small?: boolean }) {
+export function Calendar({ mode, start, days, color, small }: { mode: Mode; start: Date; days: Set<string>; color: string; small?: boolean }) {
   if (mode === "week") {
     const today = dkey(new Date());
     return (

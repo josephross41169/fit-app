@@ -1,6 +1,7 @@
 "use client";
 import { tidyNum } from "@/lib/fmtNum";
 import WorkoutStats from "@/components/WorkoutStats";
+import WellnessBreakdown, { isAutoWellness } from "@/components/WellnessBreakdown";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -450,7 +451,7 @@ export default function StatsPage(){
         // hook). Way faster than re-fetching whenever the user toggles
         // 1W/1M/1Y.
         supabase.from("activity_logs")
-          .select("id,log_type,logged_at,workout_category,workout_type,workout_duration_min,workout_calories,exercises,cardio,calories_total,protein_g,carbs_g,fat_g,water_oz,wellness_type,wellness_duration_min,notes,meal_type,photo_url,food_items")
+          .select("id,log_type,logged_at,workout_category,workout_type,workout_duration_min,workout_calories,exercises,cardio,calories_total,protein_g,carbs_g,fat_g,water_oz,wellness_type,wellness_duration_min,notes,meal_type,photo_url,food_items,steps,calories_burned,external_source")
           .eq("user_id",user.id).gte("logged_at",yearStart)
           .order("logged_at",{ascending:true}),
         supabase.from("personal_records")
@@ -544,9 +545,16 @@ export default function StatsPage(){
     () => nutritionLogsAll.filter((l:any)=>new Date(l.logged_at).getTime() >= sinceTs),
     [nutritionLogsAll, sinceTs]
   );
-  const wellnessLogs = useMemo(
+  // Everything wellness in range, including Apple Health's daily steps /
+  // active-calorie rows (used by the Wellness tiles).
+  const wellnessRangeAll = useMemo(
     () => wellnessLogsAll.filter((l:any)=>new Date(l.logged_at).getTime() >= sinceTs),
     [wellnessLogsAll, sinceTs]
+  );
+  // Real sessions only — steps / calories are daily numbers, not sessions.
+  const wellnessLogs = useMemo(
+    () => wellnessRangeAll.filter((l:any)=>!isAutoWellness(l.wellness_type)),
+    [wellnessRangeAll]
   );
   const weightLogs = useMemo(
     () => weightLogsAll.filter((l:any)=>new Date(l.logged_at).getTime() >= sinceTs),
@@ -2154,53 +2162,9 @@ export default function StatsPage(){
                   </div>
                 </div>
 
-                {/* Per-discipline cards */}
-                {wellnessByType.length>0&&(<>
-                  <SecHead title="Activity Breakdown"/>
-                  <div style={{display:"grid",gridTemplateColumns:"1fr",gap:10,marginBottom:20}}>
-                    {wellnessByType.map(w=>{
-                      const lastDays = w.lastDate ? Math.floor((Date.now() - new Date(w.lastDate).getTime()) / 86400000) : null;
-                      const lastLabel = lastDays === null ? "—" : lastDays === 0 ? "Today" : lastDays === 1 ? "Yesterday" : `${lastDays}d ago`;
-                      return (
-                        <div key={w.type} style={{background:C.card,borderRadius:14,padding:14,border:`1px solid ${C.border}`}}>
-                          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
-                            <div style={{display:"flex",alignItems:"center",gap:8}}>
-                              <span style={{fontSize:20}}>{wellnessEmoji(w.type)}</span>
-                              <span style={{fontWeight:800,fontSize:14,color:C.text}}>{w.type}</span>
-                            </div>
-                            <span style={{fontSize:12,fontWeight:700,color:C.green,background:"rgba(34,197,94,0.12)",padding:"3px 9px",borderRadius:99}}>
-                              {w.count}× sessions
-                            </span>
-                          </div>
-                          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,fontSize:11}}>
-                            <div>
-                              <div style={{color:C.sub,fontWeight:700,textTransform:"uppercase" as const,letterSpacing:0.6,marginBottom:2}}>Total Time</div>
-                              <div style={{color:C.text,fontWeight:800,fontSize:13}}>
-                                {w.totalMin >= 60 ? `${(w.totalMin/60).toFixed(1)}h` : `${w.totalMin}m`}
-                              </div>
-                            </div>
-                            <div>
-                              <div style={{color:C.sub,fontWeight:700,textTransform:"uppercase" as const,letterSpacing:0.6,marginBottom:2}}>Avg Session</div>
-                              <div style={{color:C.green,fontWeight:800,fontSize:13}}>
-                                {w.avgMin > 0 ? `${w.avgMin}m` : "—"}
-                              </div>
-                            </div>
-                            <div>
-                              <div style={{color:C.sub,fontWeight:700,textTransform:"uppercase" as const,letterSpacing:0.6,marginBottom:2}}>Longest</div>
-                              <div style={{color:C.gold,fontWeight:800,fontSize:13}}>
-                                {w.longest > 0 ? `${w.longest}m` : "—"}
-                              </div>
-                            </div>
-                          </div>
-                          <div style={{paddingTop:10,marginTop:10,borderTop:`1px solid ${C.border}`,fontSize:11,color:C.sub,display:"flex",justifyContent:"space-between"}}>
-                            <span>Last: <strong style={{color:C.text}}>{lastLabel}</strong></span>
-                            <ProgBar value={w.count} max={wellnessByType[0].count} color={C.green}/>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>)}
+                {/* Steps / calories tiles + one tile per activity with its calendar + recent */}
+                <SecHead title="Activity Breakdown"/>
+                <WellnessBreakdown logs={wellnessRangeAll} range={range} emoji={wellnessEmoji}/>
 
                 {/* Day of week + Time of day side by side */}
                 <SecHead title="When You Recover"/>
@@ -2312,22 +2276,6 @@ export default function StatsPage(){
                   })()}
                 </div>
 
-                {/* Recent wellness logs */}
-                <SecHead title="Recent Wellness Logs"/>
-                <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:20}}>
-                  {[...wellnessLogs].reverse().slice(0,8).map((l:any,i:number)=>(
-                    <div key={i} style={{background:C.card,borderRadius:12,padding:"11px 14px",border:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                      <div>
-                        <div style={{fontWeight:700,fontSize:13,color:C.text}}>{l.wellness_type||"Wellness"}</div>
-                        <div style={{fontSize:11,color:C.sub,marginTop:2}}>
-                          {fmtDay(l.logged_at)}
-                          {l.wellness_duration_min&&` · ${l.wellness_duration_min} min`}
-                        </div>
-                      </div>
-                      <div style={{fontSize:20}}>{wellnessEmoji(l.wellness_type||"")}</div>
-                    </div>
-                  ))}
-                </div>
               </>
             )}
 
