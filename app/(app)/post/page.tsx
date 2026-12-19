@@ -3,7 +3,7 @@ import { AiWorkoutToday, AiMealsToday } from "@/components/AiPostPanels";
 import { PlaylistField } from "@/components/WorkoutPlaylist";
 import { fmtTimedSec, splitTimedSec, joinTimedSec } from "@/lib/timedFormat";
 import { friendlyNetError } from "@/lib/fetchTimeout";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
@@ -295,6 +295,9 @@ type Exercise = { name: string; sets: string; reps: string; weight: string; weig
   isCircuit?: boolean; circuitMinutes?: string; circuitMoves?: string[];
   // Which box on the new-workout screen this exercise belongs to.
   group?: ExGroup;
+  // When this exercise was first / last filled in (ISO). Used to time the
+  // session automatically: first lift logged → last lift logged.
+  at?: string; last?: string;
 };
 type ExGroup = "lifting" | "abs" | "calisthenics";
 type WoSection = "lifting" | "cardio" | "abs" | "calisthenics" | "tag";
@@ -847,6 +850,38 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
   }
   const [woDistance, setWoDistance] = useState("");         // distance for cardio categories
   const [exercises, setExercises] = useState<Exercise[]>([]);
+  // ── Auto session timer ──────────────────────────────────────────────────
+  // Stamp each exercise the first time it's filled in (`at`) and every time
+  // it's changed (`last`). Session time = first lift logged → last lift logged.
+  const exPrevRef = useRef<string[]>([]);
+  useEffect(() => {
+    const key = (e: Exercise) => JSON.stringify([e.name, e.sets, e.weights, e.repsArr, e.circuitMinutes, e.circuitMoves]);
+    const prev = exPrevRef.current;
+    const now = new Date().toISOString();
+    let changed = false;
+    const next = exercises.map((e, i) => {
+      const k = key(e);
+      if (prev[i] !== undefined && prev[i] !== k && (e.name || "").trim()) { changed = true; return { ...e, at: e.at || now, last: now }; }
+      return e;
+    });
+    exPrevRef.current = exercises.map(key);
+    if (changed) setExercises(next);
+  }, [exercises]);
+  // Minutes from the first lift logged to the last (null if it was all entered at once).
+  const autoLiftMin = useMemo(() => {
+    const at = exercises.map((e) => e.at).filter(Boolean).map((x) => Date.parse(x as string));
+    const last = exercises.map((e) => e.last || e.at).filter(Boolean).map((x) => Date.parse(x as string));
+    if (!at.length) return null;
+    const span = (Math.max(...last) - Math.min(...at)) / 60000;
+    return span >= 5 && span <= 300 ? Math.round(span) : null;
+  }, [exercises]);
+  const autoLiftRange = useMemo(() => {
+    if (!autoLiftMin) return "";
+    const at = exercises.map((e) => e.at).filter(Boolean).map((x) => Date.parse(x as string));
+    const last = exercises.map((e) => e.last || e.at).filter(Boolean).map((x) => Date.parse(x as string));
+    const f = (t: number) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    return `${f(Math.min(...at))} → ${f(Math.max(...last))}`;
+  }, [exercises, autoLiftMin]);
   // Which exercise box is open for editing (index into `exercises`); null = the box grid.
   const [openEx, setOpenEx] = useState<number | null>(null);
   const exCountRef = useRef(0);
@@ -1471,6 +1506,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
             circuitMinutes: ex.circuitMinutes != null ? String(ex.circuitMinutes) : '',
             circuitMoves: Array.isArray(ex.circuitMoves) ? ex.circuitMoves.map((m: any) => String(m)) : [],
             group: ex.group || 'abs',
+            at: ex.at || undefined, last: ex.last || undefined,
           };
         }
         const setCount = parseInt(String(ex.sets)) || 3;
@@ -1489,9 +1525,22 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
           bodyweight: !!ex.bodyweight,
           timed: !!ex.timed,
           group: ex.group || undefined,
+          at: ex.at || undefined, last: ex.last || undefined,
         };
       });
       setExercises(exs);
+      // If the saved time was the auto-tracked one, keep auto-tracking (so
+      // lifts added later extend it) instead of freezing it as a typed time.
+      {
+        const at = exs.map(e => e.at).filter(Boolean).map(x => Date.parse(x as string));
+        const last = exs.map(e => e.last || e.at).filter(Boolean).map(x => Date.parse(x as string));
+        const d: any = data;
+        const noCardio = !(Array.isArray(d.cardio) && d.cardio.length);
+        if (at.length && noCardio && d.workout_duration_min != null &&
+            Math.abs((Math.max(...last) - Math.min(...at)) / 60000 - Number(d.workout_duration_min)) <= 1.5) {
+          setWoDuration(''); setWoDurationSec('');
+        }
+      }
       // Restore cardio into the `cardios` array (one CardioForm per entry).
       const restoreCardios = (rows: any[]): CardioEntry[] => rows.map((c: any) => {
         const [cMin, cSec] = splitMinSec(c.duration);
@@ -1920,6 +1969,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
               circuitMinutes: ex.circuitMinutes || '',
               circuitMoves: moves,
               group: exGroup(ex),
+              ...(ex.at ? { at: ex.at, last: ex.last || ex.at } : {}),
               // Keep these so older readers that expect them don't choke.
               sets: '', reps: '', weight: '', weights: [], repsArr: [],
             };
@@ -1942,6 +1992,7 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
             bodyweight: ex.bodyweight || false,
             timed: ex.timed || false,
             group: exGroup(ex),
+            ...(ex.at ? { at: ex.at, last: ex.last || ex.at } : {}),
           };
         });
 
@@ -1972,6 +2023,8 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
           if (includeLifting && (woDuration || woDurationSec)) {
             const wd = combineMinSec(woDuration, woDurationSec);
             if (wd != null) effectiveDuration = (effectiveDuration || 0) + wd;
+          } else if (includeLifting && autoLiftMin) {
+            effectiveDuration = (effectiveDuration || 0) + autoLiftMin;
           }
           // woCategory stays as-is (sports/hiit/yoga/etc) — that's the
           // primary classifier. We still allow lifting exercises to
@@ -2003,6 +2056,9 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
           if (woDuration || woDurationSec) {
             const wd = combineMinSec(woDuration, woDurationSec);
             if (wd != null) effectiveDuration = (effectiveDuration || 0) + wd;
+          } else if (includeLifting && autoLiftMin) {
+            // Nothing typed → use the auto-tracked time (first lift → last lift).
+            effectiveDuration = (effectiveDuration || 0) + autoLiftMin;
           }
         }
         // Allow exercises to attach in BOTH cardio-mode (when includeLifting on)
@@ -4111,7 +4167,11 @@ function PostPageInner({ onDone }: { onDone: () => void }) {
                       <span style={{ color: C.sub, fontWeight: 800, fontSize: 16 }}>:</span>
                       <input style={{ ...iStyle, flex: 1, minWidth: 0 }} type="text" inputMode="numeric" placeholder="sec" value={woDurationSec} onChange={e => setWoDurationSec(clampSecInput(e.target.value))} />
                     </div>
-                    <div style={{ fontSize: 11, color: C.sub, marginTop: 8 }}>Total time for your lifting session</div>
+                    {autoLiftMin && !woDuration && !woDurationSec ? (
+                      <div style={{ fontSize: 12, color: "#4A9D6E", fontWeight: 700, marginTop: 8 }}>⏱ Auto-tracked: {autoLiftMin} min ({autoLiftRange}). Leave blank to use this.</div>
+                    ) : (
+                      <div style={{ fontSize: 11, color: C.sub, marginTop: 8 }}>Leave blank and we&apos;ll time it from your first lift to your last</div>
+                    )}
                   </div>
               <div style={{ background: C.white, borderRadius: 22, padding: 20, border: `2px solid ${C.greenMid}` }}>
                 <div style={{ fontWeight: 800, fontSize: 15, color: C.text, marginBottom: 14 }}>📋 Templates</div>

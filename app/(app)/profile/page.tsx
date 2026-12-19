@@ -38,6 +38,7 @@ import { TierFrame, TierBadgeChip, TierTitle } from "@/components/TierFrame";
 import { CreateGoalModal } from "@/components/GoalsTab";
 import SoloChallenges from "@/components/SoloChallenges";
 import GetStartedChecklist from "@/components/GetStartedChecklist";
+import FirstWeekGuide from "@/components/FirstWeekGuide";
 import { syncGroupChallengeProgressFor, syncMemberChallengeProgressFor } from "@/lib/groupGoalSync";
 import { computeTier, getTierInfo } from "@/lib/tiers";
 import { ImagePresets } from "@/lib/imageUrls";
@@ -4880,6 +4881,9 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
       )}
 
       <div className="profile-outer" style={{maxWidth:1200,padding:"20px 24px 32px",margin:"0 auto"}}>
+
+        {/* First week: one part of the app per day (only for new accounts) */}
+        {isOwn && user && <FirstWeekGuide userId={user.id} createdAt={(user as any).created_at} />}
 
         {/* Get-started checklist — owner-only, disappears once everything's done */}
         {isOwn && user && (

@@ -194,21 +194,29 @@ export async function saveWorkouts(userId: string, p: Provider, items: WorkoutIn
     const m = mapHealthWorkout(EXTRA_TYPES[t] || t);
     const miles = w.distanceM && w.distanceM > 0 ? (w.distanceM / 1609.34).toFixed(2) : "";
     const extras = [w.avgHr ? `avg HR ${Math.round(w.avgHr)} bpm` : "", w.strain != null ? `strain ${Number(w.strain).toFixed(1)}` : ""].filter(Boolean);
+    // Outdoor = a run / walk / hike / ride with GPS distance that isn't a
+    // treadmill or indoor session. Counts as an outdoor workout.
+    const indoor = /treadmill|indoor|virtual|spin|stationary|trainer/.test(t);
+    const outdoor = !indoor && !!miles && ["running", "walking", "biking"].includes(m.workout_category);
+    const runType = m.workout_category === "running" ? (indoor ? "treadmill" : outdoor ? (/trail/.test(t) ? "trail" : "outdoor") : undefined) : undefined;
     return {
       user_id: userId, log_type: "workout", is_public: true,
       logged_at: new Date(w.startISO).toISOString(),
       workout_type: m.workout_type, workout_category: m.workout_category,
       workout_duration_min: w.durationMin != null ? Math.round(w.durationMin) : null,
       workout_calories: w.calories != null ? Math.round(w.calories) : null,
-      cardio: miles ? [{ type: m.workout_type, duration: w.durationMin ? `${Math.round(w.durationMin)}` : "", distance: miles, miles }] : [],
+      cardio: miles ? [{ type: m.workout_type, duration: w.durationMin ? `${Math.round(w.durationMin)}` : "", distance: miles, miles, ...(runType ? { run_type: runType } : {}) }] : [],
+      ...(outdoor ? { is_outdoor: true } : {}),
       notes: [`Synced from ${w.device || PROVIDER_NAMES[p]}`, ...extras].join(" • "),
       external_source: p, external_id: `${p}_${w.id}`,
     };
   });
   if (!rows.length) return 0;
-  const { data, error } = await db.from("activity_logs")
-    .upsert(rows, { onConflict: "user_id,external_source,external_id", ignoreDuplicates: true })
+  const save = (r: any[]) => db.from("activity_logs")
+    .upsert(r, { onConflict: "user_id,external_source,external_id", ignoreDuplicates: true })
     .select("id");
+  let { data, error } = await save(rows);
+  if (error && /is_outdoor/i.test(error.message || "")) ({ data, error } = await save(rows.map(({ is_outdoor, ...r }: any) => r)));
   if (error) { console.error(`[${p}] save workouts`, error.message); return 0; }
   return data?.length || 0;
 }

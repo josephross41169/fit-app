@@ -8,6 +8,7 @@ import NetworkTimeoutBanner from "@/components/NetworkTimeoutBanner";
 import NativePushInit from "@/components/NativePushInit";
 import DeepLinkInit from "@/components/DeepLinkInit";
 import { WearableAutoSync } from "@/components/WearableConnect";
+import PageIntro from "@/components/PageIntro";
 import { isBusinessAccount } from "@/lib/businessTypes";
 
 // Routes business accounts should never visit. Centralized here so the
@@ -123,6 +124,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <NativePushInit />
         <DeepLinkInit />
         <WearableAutoSync />
+        {!isBusinessAccount(user.profile) && <PageIntro createdAt={(user as any).created_at} />}
         {children}
       </main>
     </div>

@@ -50,7 +50,11 @@ const READ_PERMISSIONS: HealthPermission[] = [
   'READ_DISTANCE',
   'READ_HEART_RATE',
   'READ_MINDFULNESS',
+  // GPS route — only used to tell an outdoor run/walk/ride from a treadmill
+  // or indoor one (outdoor sessions have a route).
+  'READ_ROUTE',
 ];
+const ROUTE_ASKED_KEY = 'll_hk_route_asked';
 
 /**
  * Prompts the user to grant Livelee access to HealthKit data.
@@ -64,6 +68,7 @@ export async function requestHealthKitPermissions(userId: string): Promise<boole
     await Health.requestHealthPermissions({ permissions: READ_PERMISSIONS });
     try {
       localStorage.setItem(CONNECTED_KEY_PREFIX + userId, '1');
+      localStorage.setItem(ROUTE_ASKED_KEY, '1');
     } catch {}
     return true;
   } catch (err) {
@@ -184,13 +189,22 @@ export async function runHealthKitSync(userId: string, opts?: { minDays?: number
   const startISO = startDate.toISOString();
   const endISO = endDate.toISOString();
 
+  // People who connected before route access was added get asked once
+  // (iOS only shows the sheet for the new item).
+  try {
+    if (localStorage.getItem(ROUTE_ASKED_KEY) !== '1') {
+      localStorage.setItem(ROUTE_ASKED_KEY, '1');
+      await Health.requestHealthPermissions({ permissions: READ_PERMISSIONS });
+    }
+  } catch { /* keep syncing without routes */ }
+
   // ─── 1. WORKOUTS ─────────────────────────────────────────────────────────
   try {
     const { workouts } = await Health.queryWorkouts({
       startDate: startISO,
       endDate: endISO,
       includeHeartRate: true,
-      includeRoute: false,
+      includeRoute: true,
       includeSteps: false,
     });
     if (Array.isArray(workouts) && workouts.length > 0) {
@@ -207,6 +221,10 @@ export async function runHealthKitSync(userId: string, opts?: { minDays?: number
         const avgHr = hrSamples.length > 0
           ? Math.round(hrSamples.reduce((s, h) => s + h.bpm, 0) / hrSamples.length)
           : null;
+        // Outdoor run / walk / hike / ride = the watch recorded a GPS route.
+        // Counts as an outdoor workout (e.g. 75 Hard's outdoor task).
+        const outdoor = ['running', 'walking', 'biking'].includes(mapped.workout_category)
+          && Array.isArray(w.route) && w.route.length > 1;
         return {
           user_id: userId,
           log_type: 'workout',
@@ -218,8 +236,10 @@ export async function runHealthKitSync(userId: string, opts?: { minDays?: number
             ? Math.round(w.calories)
             : null,
           cardio: miles
-            ? [{ type: mapped.workout_type, duration: durationMin ? `${durationMin}` : '', distance: miles, miles }]
+            ? [{ type: mapped.workout_type, duration: durationMin ? `${durationMin}` : '', distance: miles, miles,
+                 ...(outdoor && mapped.workout_category === 'running' ? { run_type: 'outdoor' } : {}) }]
             : [],
+          ...(outdoor ? { is_outdoor: true } : {}),
           notes: avgHr
             ? `Synced from ${w.sourceName || 'Apple Health'} • avg HR ${avgHr} bpm`
             : `Synced from ${w.sourceName || 'Apple Health'}`,
@@ -265,13 +285,18 @@ export async function runHealthKitSync(userId: string, opts?: { minDays?: number
 
       if (deduped.length > 0) {
         // ignoreDuplicates + select → only the rows actually inserted come back.
-        const { data: inserted, error } = await supabase
+        const save = (rows: any[]) => supabase
           .from('activity_logs')
-          .upsert(deduped, {
+          .upsert(rows as any, {
             onConflict: 'user_id,external_source,external_id',
             ignoreDuplicates: true,
           })
           .select('workout_type, notes');
+        let { data: inserted, error } = await save(deduped);
+        // Database without the is_outdoor column yet → save without it.
+        if (error && /is_outdoor/i.test(error.message || '')) {
+          ({ data: inserted, error } = await save(deduped.map(({ is_outdoor, ...r }: any) => r)));
+        }
         if (error) result.errors.push(`workouts: ${error.message}`);
         else {
           result.workouts = inserted?.length || 0;
