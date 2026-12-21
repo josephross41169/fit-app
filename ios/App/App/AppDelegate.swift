@@ -7,7 +7,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Turn off iOS "Shake to Undo" — picking the phone back up after it
+        // sleeps was triggering the "Undo Typing" pop-up.
+        application.applicationSupportsShakeToEdit = false
         return true
     }
 

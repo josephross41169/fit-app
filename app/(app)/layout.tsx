@@ -32,6 +32,23 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+
+  // When the phone sleeps or the app goes to the background, drop focus from
+  // any text box. Otherwise iOS keeps the field "being typed in" and shows its
+  // "Undo Typing" pop-up when the phone is picked back up.
+  useEffect(() => {
+    const blur = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) el.blur();
+    };
+    const onVis = () => { if (document.visibilityState === "hidden") blur(); };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", blur);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", blur);
+    };
+  }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem("sidebar_collapsed") === "true";
