@@ -12,6 +12,8 @@ import * as CC from '@/lib/coupleChallenges';
 import * as GBD from '@/lib/groupBadgeDefs'
 import { crewAction, CREW_ACTIONS } from '@/lib/crewServer';
 import { gpAction, GP_ACTIONS } from '@/lib/groupPostsServer';
+import { pruneBlocked, userIdFromToken } from '@/lib/blockFilter';
+import { disconnect as disconnectWearable } from '@/lib/wearables';
 
 // Mark as dynamic to avoid static collection at build time
 export const dynamic = 'force-dynamic';
@@ -451,6 +453,39 @@ async function handleGET(req: NextRequest) {
   }
 }
 
+// ── Blocking ────────────────────────────────────────────────────────────────
+/** Everyone `uid` has blocked plus everyone who has blocked `uid`. */
+async function blockedIdsFor(uid: string): Promise<Set<string>> {
+  const { data, error } = await admin.from('user_blocks').select('blocker_id, blocked_id')
+    .or(`blocker_id.eq.${uid},blocked_id.eq.${uid}`);
+  if (error) throw new Error(error.message);
+  return new Set((data || []).map((b: any) => b.blocker_id === uid ? b.blocked_id : b.blocker_id));
+}
+/** Has either person blocked the other? */
+async function isBlockedPair(a?: string | null, b?: string | null): Promise<boolean> {
+  if (!a || !b || a === b) return false;
+  try { return (await blockedIdsFor(a)).has(b); } catch { return false; }
+}
+/** Phone notification caused by another person — never sent between blocked people. */
+async function pushFrom(actorId: string | null | undefined, toId: string, payload: Parameters<typeof sendPushToUser>[1]) {
+  if (await isBlockedPair(actorId, toId)) return;
+  return sendPushToUser(toId, payload);
+}
+// These need to show blocked people (Settings → Blocked) or carry the list itself.
+const UNFILTERED_ACTIONS = new Set(['get_blocked_users', 'get_block_ids', 'block_user', 'unblock_user', 'delete_account']);
+/** Take blocked people out of whatever a handler is about to return. */
+async function withoutBlocked(run: Promise<Response>, req: NextRequest, action: string | null): Promise<Response> {
+  // The token only decides whose block list to apply, and applying one can only
+  // remove data, so it doesn't need verifying here.
+  const uid = userIdFromToken((req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+  if (!uid || !/^[0-9a-f-]{36}$/i.test(uid) || (action && UNFILTERED_ACTIONS.has(action))) return run;
+  const [res, blocked] = await Promise.all([run, blockedIdsFor(uid).catch(() => new Set<string>())]);
+  if (!res.ok || !blocked.size) return res;
+  try {
+    return NextResponse.json(pruneBlocked(await res.clone().json(), blocked), { status: res.status });
+  } catch { return res; }
+}
+
 // Who is actually calling? Reads the Supabase access token the client attaches
 // (lib/mobileFetchShim.ts) and verifies it. Returns null if missing/invalid.
 async function callerId(req: NextRequest): Promise<string | null> {
@@ -519,6 +554,8 @@ async function addGroupMember(groupId: string, userId: string): Promise<{ ok: bo
 // id could delete that account or kick people out of groups.
 const VERIFIED_ACTIONS: Record<string, string> = {
   delete_account: 'userId',
+  block_user: 'blockerId',
+  unblock_user: 'blockerId',
   set_member_role: 'actorId',
   kick_member: 'actorId',
 };
@@ -827,6 +864,10 @@ async function handlePOST(req: NextRequest) {
       if (!postId || !commenterId || !content || !content.trim()) {
         return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
       }
+      const { data: postRow } = await admin.from('posts').select('user_id').eq('id', postId).maybeSingle();
+      if (await isBlockedPair(commenterId, postRow?.user_id || postOwnerId)) {
+        return NextResponse.json({ error: "You can't comment on this post." }, { status: 403 });
+      }
       // Replying to a comment: look up the comment being replied to (must be
       // on the same post). Replies to a reply attach to the top-level comment
       // so threads stay one level deep.
@@ -876,7 +917,7 @@ async function handlePOST(req: NextRequest) {
             body: `${name} replied to your comment: "${snippet}"`,
             read: false,
           });
-          sendPushToUser(replyToUserId, {
+          pushFrom(commenterId, replyToUserId, {
             title: name,
             body: `Replied: "${snippet}"`,
             url: `/post/${postId}`,
@@ -902,7 +943,7 @@ async function handlePOST(req: NextRequest) {
           });
           // Tag on the post so a 20-comment dogpile doesn't fan out
           // into 20 banners — only the latest stays on the lock screen.
-          sendPushToUser(postOwnerId, {
+          pushFrom(commenterId, postOwnerId, {
             title: name,
             body: `Commented: "${snippet}"`,
             url: `/post/${postId}`,
@@ -946,6 +987,9 @@ async function handlePOST(req: NextRequest) {
       if (!cardId || !commenterId || !content) {
         return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
       }
+      if (await isBlockedPair(commenterId, cardOwnerId)) {
+        return NextResponse.json({ error: "You can't comment on this." }, { status: 403 });
+      }
       const { data, error } = await admin.from('activity_comments').insert({
         activity_card_id: cardId,
         commenter_id: commenterId,
@@ -969,7 +1013,7 @@ async function handlePOST(req: NextRequest) {
         }).catch(() => {}); // don't fail if notifications table isn't ready yet
         // Activity cards live on the profile page (no dedicated detail
         // page yet) — best-effort destination.
-        sendPushToUser(cardOwnerId, {
+        pushFrom(commenterId, cardOwnerId, {
           title: name,
           body: `Commented on your activity: "${snippet}"`,
           url: `/profile`,
@@ -1017,7 +1061,7 @@ async function handlePOST(req: NextRequest) {
             }).catch(() => {});
             // Per-recipient push. Tag scoped to the activity so multiple
             // mentions in the same thread merge into one banner.
-            sendPushToUser(fu.id, {
+            pushFrom(commenterId, fu.id, {
               title: senderName,
               body: `Mentioned you in a comment`,
               // The comment is on the card owner's profile, not yours.
@@ -1067,6 +1111,8 @@ async function handlePOST(req: NextRequest) {
     // ── Create notification ────────────────────────────────────────────────
     if (action === 'create_notification') {
       const { userId, fromUserId, type, referenceId, body } = payload;
+      // Blocked people can't reach each other through notifications.
+      if (await isBlockedPair(fromUserId, userId)) return NextResponse.json({ ok: true });
       const { error } = await admin.from('notifications').insert({
         user_id: userId, from_user_id: fromUserId, type, reference_id: referenceId, body, read: false,
       });
@@ -3283,7 +3329,7 @@ async function handlePOST(req: NextRequest) {
           }).catch(() => {});
           // Tag by event so 50 people RSVP'ing produces 1 banner, not 50.
           // (User can still see the full list on the event page.)
-          sendPushToUser(creatorId, {
+          pushFrom(userId, creatorId, {
             title: name,
             body: `RSVP'd to ${titleSnip}`,
             url: `/events/${eventId}`,
@@ -3378,7 +3424,7 @@ async function handlePOST(req: NextRequest) {
           // Tag by challenge so a flood of joiners doesn't carpet-bomb
           // the creator's lock screen. URL goes to the group page since
           // there's no dedicated challenge page yet.
-          sendPushToUser((chRow as any).creator_id, {
+          pushFrom(userId, (chRow as any).creator_id, {
             title: name,
             body: `Joined ${chName}`,
             url: groupIdForUrl ? `/groups/${groupIdForUrl}` : '/feed',
@@ -3679,7 +3725,7 @@ async function handlePOST(req: NextRequest) {
       const notify = async (to: string, body: string, push: string, refId: string) => {
         try {
           await admin.from('notifications').insert({ user_id: to, from_user_id: cid, type: 'couple_challenge', reference_id: refId, body, read: false });
-          sendPushToUser(to, { title: 'Couples challenge', body: push, url: '/rivals?tab=couples', tag: `cc:${refId}` });
+          pushFrom(cid, to, { title: 'Couples challenge', body: push, url: '/rivals?tab=couples', tag: `cc:${refId}` });
         } catch { /* non-fatal */ }
       };
       const nameOf = async (id: string) => {
@@ -4268,7 +4314,7 @@ async function handlePOST(req: NextRequest) {
         if (uid !== cid) {
           const who = await userName(cid);
           admin.from('notifications').insert({ user_id: uid, from_user_id: cid, type: 'challenge_join', reference_id: c.id, body: `${who} added you to the challenge “${c.name}”`, read: false }).then(() => {}, () => {});
-          sendPushToUser(uid, { title: `${c.emoji} ${c.name}`, body: `${who} added you to this challenge`, url: `/groups/${c.group_id}`, tag: `gch-${c.id}` }).catch(() => {});
+          pushFrom(cid, uid, { title: `${c.emoji} ${c.name}`, body: `${who} added you to this challenge`, url: `/groups/${c.group_id}`, tag: `gch-${c.id}` }).catch(() => {});
         }
         return NextResponse.json({ ok: true });
       }
@@ -4321,6 +4367,14 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
+    // Ids of everyone in a block with the caller, either direction. The app
+    // uses it to hide them everywhere (lib/mobileFetchShim.ts).
+    if (action === 'get_block_ids') {
+      const cid = await callerId(req);
+      if (!cid) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
+      return NextResponse.json({ ids: Array.from(await blockedIdsFor(cid)) });
+    }
+
     // ── MODERATION: Block a user ─────────────────────────────────────────
     // Upserts a block row. Idempotent so blocking twice is harmless.
     // Also auto-unfollows in both directions — blocked users shouldn't
@@ -4345,6 +4399,15 @@ async function handlePOST(req: NextRequest) {
       await admin.from('follows')
         .delete()
         .or(`and(follower_id.eq.${blockerId},following_id.eq.${blockedId}),and(follower_id.eq.${blockedId},following_id.eq.${blockerId})`);
+
+      // End anything that pairs the two of them, otherwise a hidden rivalry or
+      // couple link would stop the blocker from starting a new one.
+      const pair = `and(user_a_id.eq.${blockerId},user_b_id.eq.${blockedId}),and(user_a_id.eq.${blockedId},user_b_id.eq.${blockerId})`;
+      const ends = await Promise.all([
+        admin.from('rivalries').update({ status: 'cancelled' }).eq('status', 'active').or(pair),
+        admin.from('couples').update({ status: 'ended' }).in('status', ['active', 'pending']).or(pair),
+      ]);
+      ends.forEach(r => { if (r.error) console.error('[block_user] ending pairing failed:', r.error.message); });
 
       return NextResponse.json({ success: true });
     }
@@ -4387,14 +4450,45 @@ async function handlePOST(req: NextRequest) {
         .single();
       if (uErr || !u) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
-      // 2. Reserve the username permanently so nobody can impersonate
+      // 2. Erase workouts, food, wellness, body and coaching data first. If the
+      //    main log can't be erased we stop here, so the person can try again
+      //    instead of being told their data is gone when it isn't.
+      const { error: logErr } = await admin.from('activity_logs').delete().eq('user_id', userId);
+      if (logErr) {
+        console.error('[delete_account] activity_logs:', logErr.message);
+        return NextResponse.json({ error: "We couldn't erase your data just now. Nothing was changed. Please try again." }, { status: 500 });
+      }
+      await Promise.all((['garmin', 'whoop'] as const).map(p => disconnectWearable(userId, p).catch(() => {})));
+      const PERSONAL_TABLES = [
+        'weight_logs', 'sleep_logs', 'personal_records', 'goals',
+        'ai_plans', 'ai_coach_profiles', 'ai_notes',
+        'saved_foods', 'saved_supplements', 'workout_templates',
+        'solo_challenge_checkins', 'solo_challenges',
+        'wearable_connections', 'connected_devices',
+        'push_subscriptions', 'native_push_tokens',
+        'buddy_queue', 'rivalry_queue', 'crew_goals', 'crew_members', 'stories',
+      ];
+      const failed: string[] = [];
+      for (const t of PERSONAL_TABLES) {
+        const { error } = await admin.from(t).delete().eq('user_id', userId);
+        // A table that was never created has nothing to erase.
+        if (error && !/does not exist|could not find the table/i.test(error.message)) {
+          console.error(`[delete_account] ${t}:`, error.message);
+          failed.push(t);
+        }
+      }
+      if (failed.length) {
+        return NextResponse.json({ error: "Some of your data couldn't be erased yet. Please try again, or email support@liveleeapp.com." }, { status: 500 });
+      }
+
+      // 3. Reserve the username permanently so nobody can impersonate
       await admin.from('reserved_usernames').upsert({
         username: u.username,
         original_user_id: userId,
         reason: 'account_deleted',
       }, { onConflict: 'username' });
 
-      // 3. Anonymize PII on the user row. The user stays in the table
+      // 4. Anonymize PII on the user row. The user stays in the table
       //    (so FKs hold) but identifying info is wiped. Display name becomes
       //    "Deleted User" everywhere their posts/comments appear.
       const anonHandle = `deleted_${userId.slice(0, 8)}`;
@@ -4413,7 +4507,22 @@ async function handlePOST(req: NextRequest) {
         .eq('id', userId);
       if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
 
-      // 4. Free up the original email for re-registration. We swap the auth
+      // Clear the remaining personal details one at a time, so a column that
+      // doesn't exist in this database can't stop the others.
+      const PERSONAL_COLUMNS: Record<string, any> = {
+        email: `deleted+${userId}@deleted.fit`,
+        birth_date: null, city: null, body_weight_lbs: null, nutrition_goals: null,
+        avatar_video_url: null, highlights: null, highlight_box: null, highlight_albums: null,
+        profile_song: null, favorite_brands: null, rival_prompt_answers: null,
+        fitness_goal: null, activity_level: null, focus_areas: null, equipment_access: null,
+        crew_opt_in: false,
+      };
+      for (const [col, val] of Object.entries(PERSONAL_COLUMNS)) {
+        const { error } = await admin.from('users').update({ [col]: val }).eq('id', userId);
+        if (error && !/column|schema cache/i.test(error.message)) console.error(`[delete_account] users.${col}:`, error.message);
+      }
+
+      // 5. Free up the original email for re-registration. We swap the auth
       //    user's email to a placeholder so the original is reusable, then
       //    ban the auth row to prevent the deleted account from logging in.
       //    This way: original email can sign up again as a fresh account,
@@ -4532,9 +4641,11 @@ async function handlePOST(req: NextRequest) {
 // CORS wrappers — run the handler, then attach CORS headers to whatever
 // response it produced (success or error) so the native app is never blocked.
 export async function GET(req: NextRequest) {
-  return withCors(await handleGET(req), req);
+  const action = new URL(req.url).searchParams.get('action');
+  return withCors(await withoutBlocked(handleGET(req), req, action), req);
 }
 
 export async function POST(req: NextRequest) {
-  return withCors(await handlePOST(req), req);
+  const body = await req.clone().json().catch(() => null);
+  return withCors(await withoutBlocked(handlePOST(req), req, body?.action || null), req);
 }
