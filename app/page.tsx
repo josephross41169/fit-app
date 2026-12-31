@@ -162,22 +162,6 @@ export default function LandingPage() {
             Sign In
           </Link>
         </p>
-
-        {/* Social proof */}
-        <div className="mt-10 flex items-center gap-2">
-          <div className="flex -space-x-2">
-            {["JM", "SC", "MD", "LF"].map((init, i) => (
-              <div key={i}
-                className="w-8 h-8 rounded-full border-2 border-white flex items-center justify-center text-xs font-bold text-white"
-                style={{ background: i % 2 === 0 ? "#1F5F3F" : "#4A9D6E", opacity: 0.9 - i * 0.1 }}>
-                {init}
-              </div>
-            ))}
-          </div>
-          <p className="text-orange-100 text-xs">
-            <span className="text-white font-semibold">2,400+ athletes</span> already crushing it
-          </p>
-        </div>
       </div>
     </div>
   );
