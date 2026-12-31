@@ -14,6 +14,7 @@
 // many components mount. Realtime is the primary signal; the slow poll
 // (60s) is just a safety net in case the realtime channel drops.
 
+import { loadBlockedUsers } from "@/lib/blocks";
 import { useEffect, useState, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -55,6 +56,9 @@ async function fetchCounts(userId: string) {
     // run the notifications count below, instead of throwing out of the whole
     // function. Previously a throw here meant a single failing section took
     // out the other and the realtime loop kept retrying it.
+    // Badges don't count anything from blocked people ("(id,id)" or "").
+    const blockedIds = Array.from(await loadBlockedUsers(userId));
+    const hidden = blockedIds.length ? `(${blockedIds.join(",")})` : "";
     let msgCount = unreadMessages; // default: keep prior value on failure
     try {
       const { data: parts, error: partsErr } = await supabase
@@ -65,12 +69,14 @@ async function fetchCounts(userId: string) {
       if (!partsErr) {
         if (parts && parts.length > 0) {
           const convIds = parts.map((p: any) => p.conversation_id);
-          const { count, error: msgErr } = await supabase
+          let mq = supabase
             .from("messages")
             .select("id", { count: "exact", head: true })
             .in("conversation_id", convIds)
             .neq("sender_id", userId)
             .is("read_at", null);
+          if (hidden) mq = mq.not("sender_id", "in", hidden);
+          const { count, error: msgErr } = await mq;
           if (!msgErr) msgCount = count || 0;
         } else {
           msgCount = 0; // no conversations → genuinely zero unread
@@ -87,11 +93,13 @@ async function fetchCounts(userId: string) {
     // query) and meant the notification badge never populated on web.
     let notifCount = unreadNotifs; // default: keep prior value on failure
     try {
-      const { count: nCount, error: nErr } = await supabase
+      let nq = supabase
         .from("notifications")
         .select("id", { count: "exact", head: true })
         .eq("user_id", userId)
         .eq("read", false);
+      if (hidden) nq = nq.or(`from_user_id.is.null,from_user_id.not.in.${hidden}`);
+      const { count: nCount, error: nErr } = await nq;
       if (!nErr) notifCount = nCount || 0;
     } catch { /* keep prior notifCount */ }
 

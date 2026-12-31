@@ -24,6 +24,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { fetchWithTimeout, NET_TIMEOUT_MS, NET_SLOW_TIMEOUT_MS } from './fetchTimeout';
+import { isFromBlocked, pruneBlocked, userIdFromToken } from './blockFilter';
 
 const API_BASE = 'https://liveleeapp.com';
 
@@ -48,6 +49,103 @@ declare global {
     __liveleeFetchShimInstalled?: boolean;
     __liveleeAccessToken?: string | null;
   }
+}
+
+// ── Blocked people ──────────────────────────────────────────────────────────
+// Every read (Supabase tables and our /api) goes through this file, so blocked
+// people are removed here once instead of on each screen. Covers both people
+// you blocked and people who blocked you.
+const BLOCK_REFRESH_MS = 5 * 60_000;
+const BLOCK_RETRY_MS = 30_000;
+const blockState: { uid: string | null; ids: Set<string> | null; nextAt: number; loading: Promise<void> | null } =
+  { uid: null, ids: null, nextAt: 0, loading: null };
+let requestBlockIds: ((token: string) => Promise<Response>) | null = null;
+const blockKey = (uid: string) => `ll_blocked_${uid}`;
+
+function loadBlockIds(uid: string, token: string): Promise<void> {
+  if (blockState.loading) return blockState.loading;
+  const run = (async () => {
+    try {
+      const res = await requestBlockIds!(token);
+      const json = res.ok ? await res.json() : null;
+      if (!Array.isArray(json?.ids)) throw new Error('no block list');
+      if (blockState.uid !== uid) return;
+      blockState.ids = new Set<string>(json.ids);
+      blockState.nextAt = Date.now() + BLOCK_REFRESH_MS;
+      try { localStorage.setItem(blockKey(uid), JSON.stringify(json.ids)); } catch {}
+    } catch {
+      if (blockState.uid === uid) blockState.nextAt = Date.now() + BLOCK_RETRY_MS;
+    }
+  })();
+  const tracked = run.finally(() => { if (blockState.loading === tracked) blockState.loading = null; });
+  blockState.loading = tracked;
+  return tracked;
+}
+
+/** Everyone in a block with the signed-in user. Instant after the first load. */
+export async function getBlockedIds(token?: string | null, fresh = false): Promise<Set<string>> {
+  const t = token || (typeof window !== 'undefined' ? window.__liveleeAccessToken : null);
+  const uid = userIdFromToken(t);
+  if (!uid || !t || !requestBlockIds) return new Set();
+  if (blockState.uid !== uid) {
+    blockState.uid = uid; blockState.ids = null; blockState.nextAt = 0; blockState.loading = null;
+    try {
+      const saved = JSON.parse(localStorage.getItem(blockKey(uid)) || 'null');
+      if (Array.isArray(saved)) blockState.ids = new Set<string>(saved);
+    } catch {}
+  }
+  if (fresh) {
+    if (blockState.loading) await blockState.loading;
+    await loadBlockIds(uid, t);
+  } else if (Date.now() >= blockState.nextAt) {
+    const p = loadBlockIds(uid, t);
+    if (!blockState.ids) await p; // nothing saved on this device yet
+  }
+  return blockState.ids || new Set();
+}
+
+/** What to do with a request: filter its answer, or refresh the list after it. */
+function blockRole(input: RequestInfo | URL, init?: RequestInit): 'read' | 'change' | null {
+  try {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const u = new URL(url, window.location.href);
+    const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    if (u.pathname.startsWith('/rest/v1/')) {
+      if (u.pathname === '/rest/v1/user_blocks') return null;
+      return method === 'GET' ? 'read' : null;
+    }
+    if (!/^\/api\/(db|group-photos)(\/|$)/.test(u.pathname)) return null;
+    if (u.searchParams.get('action') === 'get_blocked_users') return null;
+    const body = typeof init?.body === 'string' ? init.body : '';
+    if (/"action":"(block_user|unblock_user)"/.test(body)) return 'change';
+    if (/"action":"(get_block_ids|delete_account)"/.test(body)) return null;
+    return 'read';
+  } catch { return null; }
+}
+
+function requestToken(input: RequestInfo | URL, init?: RequestInit): string | null {
+  try {
+    const h = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined)).get('Authorization');
+    const t = h ? h.replace(/^Bearer\s+/i, '') : null;
+    if (userIdFromToken(t)) return t;
+  } catch {}
+  return window.__liveleeAccessToken || null;
+}
+
+async function hideBlocked(res: Response, blocked: Set<string>): Promise<Response> {
+  if (!blocked.size || !res.ok || res.status === 204) return res;
+  if (!/json/i.test(res.headers.get('content-type') || '')) return res;
+  let data: any;
+  try { data = await res.clone().json(); } catch { return res; }
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  headers.delete('content-encoding');
+  // A single-row lookup (.single()) of a blocked person answers "no such row".
+  if (/vnd\.pgrst\.object/i.test(res.headers.get('content-type') || '') && isFromBlocked(data, blocked)) {
+    headers.set('content-type', 'application/json');
+    return new Response(JSON.stringify({ code: 'PGRST116', message: 'Not found', details: 'The result contains 0 rows', hint: null }), { status: 406, headers });
+  }
+  return new Response(JSON.stringify(pruneBlocked(data, blocked)), { status: res.status, statusText: res.statusText, headers });
 }
 
 if (typeof window !== 'undefined' && !window.__liveleeFetchShimInstalled) {
@@ -140,10 +238,29 @@ if (typeof window !== 'undefined' && !window.__liveleeFetchShimInstalled) {
     return shimmedFetch(input, init0);
   };
 
-  window.fetch = ((input: RequestInfo | URL, init0?: RequestInit) => {
+  const limitedFetch = (input: RequestInfo | URL, init0?: RequestInit): Promise<Response> => {
     const limit = apiTimeoutFor(input);
     if (limit) return fetchWithTimeout(sendFetch, input, init0, limit);
     return sendFetch(input, init0);
+  };
+
+  requestBlockIds = (token) => fetchWithTimeout(sendFetch, '/api/db', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action: 'get_block_ids', payload: {} }),
+  }, 5_000);
+
+  window.fetch = (async (input: RequestInfo | URL, init0?: RequestInit) => {
+    const role = blockRole(input, init0);
+    if (!role) return limitedFetch(input, init0);
+    if (role === 'change') {
+      const res = await limitedFetch(input, init0);
+      // Refresh before the caller moves on, so the next screen is already right.
+      if (res.ok) await getBlockedIds(requestToken(input, init0), true);
+      return res;
+    }
+    const res = await limitedFetch(input, init0);
+    return hideBlocked(res, await getBlockedIds(requestToken(input, init0)));
   }) as typeof fetch;
 
   window.__liveleeFetchShimInstalled = true;
