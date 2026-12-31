@@ -27,7 +27,7 @@ export default function PrivacyPage() {
     }}>
       <h1 style={{ fontSize: 32, fontWeight: 900, marginBottom: 8 }}>Privacy Policy</h1>
       <p style={{ color: "#9CA3AF", fontSize: 13, marginBottom: 32 }}>
-        Last updated: December 13, 2026
+        Last updated: December 30, 2026
       </p>
 
       <p style={{ marginBottom: 20 }}>
@@ -44,12 +44,13 @@ export default function PrivacyPage() {
           <li>Social graph: who you follow, block, or message</li>
           <li>Messages you send to other users</li>
           <li>Reports you submit about other users or content</li>
+          <li>AI Coach answers, if you use it: goals, height, weight, age, sex, injuries or limitations, food preferences and allergies, and any photos you add</li>
         </ul>
         <strong>Information collected automatically:</strong>
         <ul style={{ marginTop: 8, marginBottom: 4, paddingLeft: 24 }}>
           <li>Device and usage data: device type, operating system, app version</li>
           <li>Log data: IP address (temporarily), timestamps, error reports</li>
-          <li>Analytics: screens visited, features used (anonymized where possible)</li>
+          <li>Analytics: screens visited, features used, and recordings of taps and page layout with text, typing and photos hidden. These can be linked to your username, not your name or email</li>
         </ul>
       </Section>
 
@@ -76,8 +77,13 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Service providers:</strong> We use Supabase (database, authentication,
-            storage), Vercel (hosting), and similar infrastructure providers. They
-            process data on our behalf under strict contractual protections.
+            storage), Vercel (hosting), PostHog (analytics), Mapbox (maps), Apple and
+            Google (push notifications), and similar providers. They process data so
+            we can run the service.
+          </li>
+          <li>
+            <strong>AI provider:</strong> If you use AI features, the information
+            described in &ldquo;AI Features&rdquo; under Section 8 is sent to Anthropic.
           </li>
           <li>
             <strong>Legal requirements:</strong> If required by law, court order, or to
@@ -106,9 +112,11 @@ export default function PrivacyPage() {
 
       <Section title="5. Data Retention">
         We retain your data for as long as your account is active. When you delete
-        your account, we anonymize identifying information (name, email, avatar) but
-        may retain some data in anonymized form for analytics, fraud prevention, or
-        legal compliance. Reports submitted against other users are retained to
+        your account, we erase your workouts, nutrition, wellness, sleep, body and
+        AI Coach data, disconnect your wearables, and remove your name, username,
+        email, bio, birth date, city and photos from your profile. Posts, comments,
+        messages and badges stay under &ldquo;Deleted User&rdquo;. To have those and any
+        uploaded photo files removed too, email us at support@liveleeapp.com. Reports submitted against other users are retained to
         inform moderation decisions, even after your account is deleted.
       </Section>
 
@@ -133,7 +141,7 @@ export default function PrivacyPage() {
         "Protected Health Information" under HIPAA — Livelee is not a covered
         healthcare entity. However, we treat health-related data with care and do
         not sell or share it for advertising purposes.
-        {"\n\n"}
+        <br /><br />
         Apple Health (HealthKit): If you grant permission, Livelee reads data
         from Apple Health — such as steps, workouts, heart rate, active energy,
         and sleep — and may write workouts you log back to Apple Health. This
@@ -142,9 +150,11 @@ export default function PrivacyPage() {
         used for advertising or marketing, is never sold, and is never shared
         with third parties for advertising, data brokering, or
         information-reselling purposes. You can revoke Livelee's access at any
-        time in iOS Settings → Privacy &amp; Security → Health, and deleting
-        your account deletes the health data we store.
-        {"\n\n"}
+        time in iOS Settings → Privacy &amp; Security → Health. Deleting your
+        account also erases the health data we store.
+        <br /><br />
+        Android: The Livelee Android app does not read data from Health Connect.
+        <br /><br />
         Garmin and WHOOP: If you connect your Garmin or WHOOP account in
         Settings → Integrations, Livelee receives your activities (type, time,
         duration, distance, calories, heart rate, strain), daily steps and
@@ -152,13 +162,20 @@ export default function PrivacyPage() {
         Livelee activity log and to count it toward your stats, goals, streaks
         and challenges; workouts you import are shown on your profile like any
         workout you log. This data is stored by our database provider (Supabase)
-        and passes through our hosting provider (Vercel); no other third party
-        receives it. We never sell or share it, never use it for advertising,
-        and it is not processed by AI systems or used to train AI models. You
-        can disconnect at any time in Settings → Integrations (we then stop
+        and passes through our hosting provider (Vercel). If you use AI features,
+        imported activity may be included in the information described under
+        &ldquo;AI Features&rdquo; below. We never sell it, never use it for advertising,
+        and do not use it to train AI models. You can disconnect at any time in Settings → Integrations (we then stop
         receiving data),
-        request a copy of your data or a correction by emailing us, and delete
-        your account to delete the data we store.
+        request a copy or correction of your data by emailing us, and delete
+        your account to erase the data we store.
+        <br /><br />
+        AI Features: Livelee&apos;s AI features (such as AI Coach, coach notes,
+        nutrition insights and food photo scanning) are powered by Anthropic. When
+        you use them, we send Anthropic the information needed to respond: your
+        AI Coach answers and photos, body weight, recent workouts and lifts, meal and
+        nutrition totals, counts of recent activity and wellness logs, and food
+        photos you scan. AI responses are general guidance, not medical advice.
       </Section>
 
       <Section title="9. International Users">
@@ -183,8 +200,7 @@ export default function PrivacyPage() {
         Questions or concerns about your privacy? Email us at{" "}
         <a href="mailto:support@liveleeapp.com" style={{ color: "#A78BFA" }}>
           support@liveleeapp.com
-        </a>
-        . (Contact email to be updated before production launch.)
+        </a>.
       </Section>
     </div>
   );
