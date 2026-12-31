@@ -20,6 +20,7 @@ import { BadgeShowcase, BadgeDetailSheet, TrophyBadge } from "@/components/Badge
 import FlipBadge from "@/components/FlipBadge";
 import { shareBadge } from "@/components/FeedEvents";
 import FollowButton from "@/components/FollowButton";
+import ProfileModerationMenu from "@/components/ProfileModerationMenu";
 import { artForActivity } from "@/lib/badgeArt";
 import { wellnessLabel, autoWellnessStyle, isAppleHealth, APPLE_HEALTH_LABEL } from "@/lib/wellnessLabels";
 import { SleepDaySection } from "@/components/Sleep";
@@ -5198,6 +5199,9 @@ export default function ProfilePage({ overrideUserId, overrideProfile }: { overr
               }}>
                 {profileShareCopied ? "✓ Copied" : "🔗 Share"}
               </button>
+              {!isOwn && viewUserId && (
+                <ProfileModerationMenu userId={viewUserId} name={viewProfile?.full_name || viewProfile?.username || "this person"} />
+              )}
             </div>
             </div>{/* end profile-stats-bio */}
           </div>

@@ -358,8 +358,8 @@ export default function SettingsPage() {
               Delete Account
             </div>
             <div style={{ fontSize: 14, color: "#E2E8F0", lineHeight: 1.5, marginBottom: 20 }}>
-              This is permanent. Your profile, username, and personal data will be anonymized.
-              Your posts and badges will remain but appear as &ldquo;Deleted User&rdquo;. Your username will
+              This is permanent. Your workouts, nutrition, wellness and body data will be erased, and your
+              profile details removed. Your posts, comments, messages and badges will remain but appear as &ldquo;Deleted User&rdquo;. Your username will
               be reserved so nobody can impersonate you. You can sign up again later with the same email.
             </div>
 

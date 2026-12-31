@@ -12,11 +12,10 @@ import { supabase } from "@/lib/supabase";
 //
 // Configuration:
 // - Identifies the user when an auth session exists, so events can be
-//   attributed to a real user_id + username (filterable in PostHog UI).
+//   attributed to a user_id + username. Name and email are not sent.
 // - Captures pageviews automatically on route change (App Router).
 // - Captures session replays — useful for beta to debug UX issues.
-//   Privacy: PostHog masks input values by default; enable "mask all text"
-//   in the PostHog dashboard if you want stricter privacy later.
+//   Privacy: typed text, on-screen text and photos are all hidden in replays.
 // - Skips initialization when env vars are missing so dev/preview builds
 //   don't crash; falls back to a no-op silently.
 
@@ -44,9 +43,15 @@ export default function PostHogProvider({ children }: { children: React.ReactNod
       capture_pageview: false,
       capture_pageleave: true,
       session_recording: {
-        maskAllInputs: false,
-        maskInputOptions: { password: true },
+        // Never record what people type, or the text on screen (messages,
+        // food logs, body stats). Replays only show layout, taps and scrolls.
+        maskAllInputs: true,
+        maskTextSelector: "*",
+        blockSelector: "img, video",
       },
+      // Same for automatic click events: no button/link text or attributes.
+      mask_all_text: true,
+      mask_all_element_attributes: true,
       // Recommended: persist session across reloads but not across browsers
       persistence: "localStorage+cookie",
     });
@@ -82,19 +87,17 @@ export default function PostHogProvider({ children }: { children: React.ReactNod
 
 // ── Identity ───────────────────────────────────────────────────────────────
 // Attach a Supabase user_id to the PostHog identity so events are bucketed
-// per-user. Also pulls the user's username and full_name so they're
-// readable in the PostHog dashboard (much nicer than UUIDs).
+// per-user, plus the public username so the dashboard is readable. Real name
+// and email stay out of analytics.
 async function identify(userId: string) {
   try {
     const { data: profile } = await supabase
       .from("users")
-      .select("username, full_name, email")
+      .select("username")
       .eq("id", userId)
       .single();
     posthog.identify(userId, {
       username: profile?.username,
-      full_name: profile?.full_name,
-      email: profile?.email,
     });
   } catch {
     // If the profile fetch fails just use the bare id — better than nothing.
