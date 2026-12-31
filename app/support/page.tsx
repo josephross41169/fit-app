@@ -42,8 +42,9 @@ export default function SupportPage() {
         </FAQ>
 
         <FAQ q="Can I delete my account?">
-          Yes. Go to Settings → Account → Delete Account. This removes your profile,
-          posts, and activity history. The action is permanent and can't be undone.
+          Yes. Go to Settings → Account → Delete Account. This erases your
+          workouts, nutrition, wellness and body data and removes your profile details. Posts, comments
+          and messages stay but show as &quot;Deleted User&quot;. To have those removed too, email us. This can't be undone.
         </FAQ>
 
         <FAQ q="My workout / nutrition log isn't showing up.">
